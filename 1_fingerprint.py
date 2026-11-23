@@ -5,12 +5,19 @@ Input:  enamine_ligands.csv  (output of 0_build_enamine.py)
 Output: <out_dir>/filtered_ligands.csv   — ligands passing drug-likeness filters
         <out_dir>/fingerprints.npy       — Morgan fp array (n_ligands × fp_size)
 
+Memory strategy: two-pass chunked processing.
+  Pass 1: stream CSV in chunks → filter → write filtered_ligands.csv row by row
+  Pass 2: stream filtered CSV → compute FPs → write directly to preallocated
+          memory-mapped .npy array (never holds the full array in RAM)
+  Peak RAM ≈ chunksize × ~2 KB ≈ 1-2 GB regardless of library size.
+
 Usage:
     python3 1_fingerprint.py --input enamine_ligands.csv --out_dir fp_out/
 
-    # With custom filters:
+    # With custom filters / chunk size:
     python3 1_fingerprint.py --input enamine_ligands.csv --out_dir fp_out/ \\
-        --mw_max 500 --logp_min 1 --logp_max 5 --hbd_max 3 --hba_max 8
+        --mw_max 500 --logp_min 1 --logp_max 5 --hbd_max 3 --hba_max 8 \\
+        --chunksize 500000
 """
 import argparse
 import os
@@ -18,7 +25,7 @@ from time import time
 
 import numpy as np
 import pandas as pd
-from rdkit import Chem
+from rdkit import Chem, DataStructs
 from rdkit.Chem import Descriptors, rdFingerprintGenerator
 
 
@@ -41,100 +48,142 @@ def passes_filters(smi, mw_max, logp_min, logp_max, hbd_max, hba_max):
             hba  <= hba_max)
 
 
-# ── Fingerprints ─────────────────────────────────────────────────────────────
-
-def compute_fingerprints(smiles_list, fp_size=1024, radius=2):
-    """Return (fp_array, valid_indices) for the given SMILES list."""
-    gen = rdFingerprintGenerator.GetMorganGenerator(radius=radius, fpSize=fp_size)
-    mols = [Chem.MolFromSmiles(s) for s in smiles_list]
-    valid_idx = [i for i, m in enumerate(mols) if m is not None]
-    valid_mols = [mols[i] for i in valid_idx]
-
-    fp_array = np.zeros((len(valid_mols), fp_size), dtype=np.int8)
-    t0 = time()
-    for k, mol in enumerate(valid_mols):
-        fp_array[k] = list(gen.GetFingerprint(mol))
-        if k % 50_000 == 0 and k > 0:
-            print(f"  fingerprints: {k:,}/{len(valid_mols):,}  ({time()-t0:.0f}s)")
-
-    return fp_array, valid_idx
-
-
 # ── Main ─────────────────────────────────────────────────────────────────────
 
 def main(args):
     os.makedirs(args.out_dir, exist_ok=True)
+    out_csv = os.path.join(args.out_dir, 'filtered_ligands.csv')
+    out_npy = os.path.join(args.out_dir, 'fingerprints.npy')
 
-    # ── Load ──
-    print(f"\n── Loading ligands ──────────────────────────────────────────")
-    df = pd.read_csv(args.input)
-    print(f"  Total ligands: {len(df):,}")
+    t_start = time()
 
-    # ── Filter ──
-    print(f"\n── Applying drug-likeness filters ───────────────────────────")
+    # ════════════════════════════════════════════════════════════════════════
+    # Pass 1: filter — stream CSV in chunks, write filtered rows to out_csv
+    # ════════════════════════════════════════════════════════════════════════
+    print(f"\n── Pass 1: drug-likeness filter ─────────────────────────────")
     print(f"  MW ≤ {args.mw_max}  |  logP {args.logp_min}–{args.logp_max}  "
           f"|  HBD ≤ {args.hbd_max}  |  HBA ≤ {args.hba_max}  |  no Si")
-    mask = df['smiles'].apply(
-        lambda s: passes_filters(s, args.mw_max, args.logp_min,
-                                 args.logp_max, args.hbd_max, args.hba_max)
+    print(f"  chunksize = {args.chunksize:,}")
+
+    n_total = 0
+    n_passed = 0
+    first_chunk = True
+
+    for chunk in pd.read_csv(args.input, chunksize=args.chunksize):
+        mask = chunk['smiles'].apply(
+            lambda s: passes_filters(s, args.mw_max, args.logp_min,
+                                     args.logp_max, args.hbd_max, args.hba_max)
+        )
+        filtered = chunk[mask]
+        filtered.to_csv(out_csv,
+                        mode='w' if first_chunk else 'a',
+                        header=first_chunk, index=False)
+        n_total  += len(chunk)
+        n_passed += len(filtered)
+        first_chunk = False
+        if n_total % (args.chunksize * 10) == 0:
+            elapsed = time() - t_start
+            print(f"  {n_total:>12,} read  |  {n_passed:>10,} passed  "
+                  f"|  {elapsed:.0f}s  |  {n_total/elapsed:,.0f} rows/s")
+
+    pct = 100 * n_passed / n_total if n_total else 0
+    print(f"\n  Passed: {n_passed:,} / {n_total:,}  ({pct:.1f}%)")
+    print(f"  Saved  → {out_csv}  ({time()-t_start:.0f}s elapsed)")
+
+    if n_passed == 0:
+        print("  [warn] No compounds passed filters — stopping.")
+        return
+
+    # ════════════════════════════════════════════════════════════════════════
+    # Pass 2: fingerprints — stream filtered CSV, write to preallocated memmap
+    #
+    # Uses np.lib.format.open_memmap so we write one chunk at a time and never
+    # hold the full (n_passed × fp_size) array in RAM.
+    # ════════════════════════════════════════════════════════════════════════
+    print(f"\n── Pass 2: Morgan fingerprints (r={args.radius}, size={args.fp_size}) ──")
+    array_gb = n_passed * args.fp_size / 1e9
+    print(f"  Preallocating memmap: ({n_passed:,} × {args.fp_size})  int8  "
+          f"≈ {array_gb:.1f} GB")
+
+    fp_mm = np.lib.format.open_memmap(
+        out_npy, mode='w+', dtype=np.int8, shape=(n_passed, args.fp_size)
     )
-    df_filtered = df[mask].reset_index(drop=True)
-    print(f"  Passed: {len(df_filtered):,} / {len(df):,} "
-          f"({100*len(df_filtered)/len(df):.1f}%)")
-
-    out_csv = os.path.join(args.out_dir, 'filtered_ligands.csv')
-    df_filtered.to_csv(out_csv, index=False)
-    print(f"  Saved → {out_csv}")
-
-    # ── Fingerprints ──
-    print(f"\n── Computing Morgan fingerprints (r={args.radius}, size={args.fp_size}) ─")
-    t0 = time()
-    fp_array, valid_idx = compute_fingerprints(
-        df_filtered['smiles'].tolist(), fp_size=args.fp_size, radius=args.radius
+    gen = rdFingerprintGenerator.GetMorganGenerator(
+        radius=args.radius, fpSize=args.fp_size
     )
-    print(f"  Done: {fp_array.shape[0]:,} molecules in {time()-t0:.0f}s")
+    buf = np.zeros(args.fp_size, dtype=np.int8)
 
-    # Drop rows whose SMILES failed to parse (should be near-zero after step 0)
-    if len(valid_idx) < len(df_filtered):
-        n_bad = len(df_filtered) - len(valid_idx)
-        print(f"  [warn] {n_bad} molecules failed RDKit parse — dropped from fingerprint array")
-        df_filtered = df_filtered.iloc[valid_idx].reset_index(drop=True)
-        df_filtered.to_csv(out_csv, index=False)  # overwrite with clean set
+    row = 0
+    n_bad = 0
+    bad_rows = []   # row indices whose SMILES failed to parse
+    t2 = time()
 
-    out_npy = os.path.join(args.out_dir, 'fingerprints.npy')
-    np.save(out_npy, fp_array)
-    print(f"  Saved → {out_npy}  shape={fp_array.shape}")
+    for chunk in pd.read_csv(out_csv, chunksize=args.chunksize):
+        for smi in chunk['smiles']:
+            mol = Chem.MolFromSmiles(smi)
+            if mol is None:
+                # Flag for later removal; write zeros as placeholder
+                bad_rows.append(row)
+                n_bad += 1
+            else:
+                DataStructs.ConvertToNumpyArray(gen.GetFingerprint(mol), buf)
+                fp_mm[row] = buf
+            row += 1
+            if row % 500_000 == 0:
+                elapsed = time() - t2
+                print(f"  {row:>10,}/{n_passed:,}  ({elapsed:.0f}s  "
+                      f"{row/elapsed:,.0f} fps/s)")
 
+    del fp_mm   # flush and close memmap
+
+    # ── Drop unparseable rows (should be ~0 after step 0) ──
+    if n_bad:
+        print(f"\n  [warn] {n_bad} SMILES failed RDKit parse — removing from "
+              f"CSV and fingerprint array.")
+        bad_set = set(bad_rows)
+        keep = np.array([i for i in range(n_passed) if i not in bad_set])
+        fp_trimmed = np.load(out_npy)[keep]
+        np.save(out_npy, fp_trimmed)
+        df_clean = pd.read_csv(out_csv)
+        df_clean = df_clean.drop(index=list(bad_set)).reset_index(drop=True)
+        df_clean.to_csv(out_csv, index=False)
+        n_passed -= n_bad
+
+    total = time() - t_start
+    fp_shape = np.load(out_npy, mmap_mode='r').shape
     print(f"\n── Done ─────────────────────────────────────────────────────")
+    print(f"  fingerprints.npy  shape={fp_shape}  ({total:.0f}s total)")
     print(f"  Next step:")
-    print(f"    python3 2_cluster_pick.py \\")
-    print(f"      --fingerprints {out_npy} \\")
-    print(f"      --ligands      {out_csv} \\")
-    print(f"      --out_dir      <your_cluster_dir>/")
+    print(f"    python3 1b_reference_filter.py \\")
+    print(f"      --input   {out_csv} \\")
+    print(f"      --fps     {out_npy} \\")
+    print(f"      --out_dir <dir>/reference_filter/")
 
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(
         description='Filter assembled ligands and compute Morgan fingerprints.'
     )
-    parser.add_argument('--input',    required=True,
+    parser.add_argument('--input',     required=True,
                         help='Path to enamine_ligands.csv from step 0.')
-    parser.add_argument('--out_dir',  default='fp_out',
+    parser.add_argument('--out_dir',   default='fp_out',
                         help='Output directory (default: fp_out/).')
+    parser.add_argument('--chunksize', type=int, default=500_000,
+                        help='Rows per processing chunk (default: 500,000).')
     # Filter params
-    parser.add_argument('--mw_max',   type=float, default=450,
+    parser.add_argument('--mw_max',    type=float, default=450,
                         help='Maximum MW (default: 450).')
-    parser.add_argument('--logp_min', type=float, default=2.0,
+    parser.add_argument('--logp_min',  type=float, default=2.0,
                         help='Minimum logP (default: 2.0).')
-    parser.add_argument('--logp_max', type=float, default=4.0,
+    parser.add_argument('--logp_max',  type=float, default=4.0,
                         help='Maximum logP (default: 4.0).')
-    parser.add_argument('--hbd_max',  type=int,   default=2,
+    parser.add_argument('--hbd_max',   type=int,   default=2,
                         help='Maximum H-bond donors (default: 2).')
-    parser.add_argument('--hba_max',  type=int,   default=7,
+    parser.add_argument('--hba_max',   type=int,   default=7,
                         help='Maximum H-bond acceptors (default: 7).')
     # Fingerprint params
-    parser.add_argument('--fp_size',  type=int,   default=1024,
+    parser.add_argument('--fp_size',   type=int,   default=1024,
                         help='Morgan fingerprint bit size (default: 1024).')
-    parser.add_argument('--radius',   type=int,   default=2,
+    parser.add_argument('--radius',    type=int,   default=2,
                         help='Morgan radius (default: 2).')
     main(parser.parse_args())

@@ -6,7 +6,7 @@
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
-#SBATCH --mem=64G
+#SBATCH --mem=32G
 #SBATCH --output=logs/01_fingerprint_%j.out
 #SBATCH --error=logs/01_fingerprint_%j.err
 #SBATCH --mail-type=END,FAIL
