@@ -33,6 +33,7 @@ echo "Started    : $(date)"
 # ── Run ───────────────────────────────────────────────────────────────────────
 python3 "${SCRIPT_DIR}/1_fingerprint.py" \
     --input   "${DATA_DIR}/enamine_ligands.csv" \
-    --out_dir "${OUT_DIR}"
+    --out_dir "${OUT_DIR}" \
+    ${RESUME:+--resume}
 
 echo "Finished : $(date)"
