@@ -14,8 +14,8 @@
 
 # ── Environment ───────────────────────────────────────────────────────────────
 # Activate conda env — adjust path/name to match your cluster setup
-source ~/.bashrc
-conda activate enamine-builder    # or: module load python/3.11; pip install -r requirements.txt
+source /nfs/turbo/umms-maom/ymanasa/miniconda3/etc/profile.d/conda.sh
+conda activate boltz_analysis_env
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"

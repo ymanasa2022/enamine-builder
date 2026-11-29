@@ -13,8 +13,8 @@
 #SBATCH --mail-user=ymanasa@umich.edu
 
 # ── Environment ───────────────────────────────────────────────────────────────
-source ~/.bashrc
-conda activate enamine-builder
+source /nfs/turbo/umms-maom/ymanasa/miniconda3/etc/profile.d/conda.sh
+conda activate boltz_analysis_env
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
 SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
