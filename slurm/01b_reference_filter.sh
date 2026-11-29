@@ -31,12 +31,11 @@ echo "Started    : $(date)"
 
 # ── Run ───────────────────────────────────────────────────────────────────────
 # --require_basic_n: keep compounds with a basic sp3 N (engages TgCPL Glu75/Asp218)
-# --min_sim 0.30:    Tanimoto >= 0.30 to any of Cpd1/12/13/18
+# --max_sim 0.50:    novelty mode — keep Tanimoto < 0.50 to all of Cpd1/12/13/18
 python3 "${SCRIPT_DIR}/1b_reference_filter.py" \
     --input   "${FP_DIR}/filtered_ligands.csv" \
     --fps     "${FP_DIR}/fingerprints.npy" \
     --out_dir "${OUT_DIR}" \
-    --min_sim 0.30 \
-    --require_basic_n
+    --max_sim 0.50
 
 echo "Finished : $(date)"

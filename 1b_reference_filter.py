@@ -146,7 +146,9 @@ def parse_args() -> argparse.Namespace:
     p.add_argument("--out_dir",   default="sim_out",
                    help="output directory (default: sim_out)")
     p.add_argument("--min_sim",   type=float, default=0.30,
-                   help="minimum Tanimoto to any reference lead (default: 0.30)")
+                   help="minimum Tanimoto to any reference lead (default: 0.30); ignored when --max_sim is set")
+    p.add_argument("--max_sim",   type=float, default=None,
+                   help="novelty mode: keep compounds with max Tanimoto < this threshold to any ref lead")
     p.add_argument("--chunksize", type=int,   default=100_000,
                    help="rows per processing chunk (default: 100,000)")
     p.add_argument("--radius",    type=int,   default=2,
@@ -230,7 +232,10 @@ def main() -> None:
     # -----------------------------------------------------------------------
     # Apply filters
     # -----------------------------------------------------------------------
-    keep = tanimoto_max >= args.min_sim
+    if args.max_sim is not None:
+        keep = tanimoto_max < args.max_sim
+    else:
+        keep = tanimoto_max >= args.min_sim
     n_after_sim = int(keep.sum())
 
     n_after_basic_n  = n_after_sim
@@ -245,7 +250,10 @@ def main() -> None:
         n_after_scaffold = int(keep.sum())
 
     n_keep = int(keep.sum())
-    print(f"\n  Tanimoto >= {args.min_sim:.2f}: {n_after_sim:,}")
+    if args.max_sim is not None:
+        print(f"\n  Tanimoto < {args.max_sim:.2f} (novelty): {n_after_sim:,}")
+    else:
+        print(f"\n  Tanimoto >= {args.min_sim:.2f}: {n_after_sim:,}")
     if args.require_basic_n:
         print(f"  + basic N:               {n_after_basic_n:,}")
     if args.require_scaffold:
@@ -318,7 +326,9 @@ def main() -> None:
         f"Input compounds (drug-like):  {n_total:>10,}",
         "",
         "Filter funnel:",
-        f"  Tanimoto >= {args.min_sim:.2f} to any ref: {n_after_sim:>10,}",
+        (f"  Tanimoto < {args.max_sim:.2f} (novelty mode):  {n_after_sim:>10,}"
+         if args.max_sim is not None else
+         f"  Tanimoto >= {args.min_sim:.2f} to any ref: {n_after_sim:>10,}"),
     ]
     if args.require_basic_n:
         report_lines.append(f"  + basic N required:          {n_after_basic_n:>10,}")
