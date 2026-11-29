@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 1820" width="860" height="1820" font-family="Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 1820" width="860" height="1820" font-family="Helvetica, Arial, sans-serif" xmlns:c2pa="http://c2pa.org/manifest">
 
   <defs>
     <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto">
@@ -155,7 +155,7 @@
 
   <!-- STEP 5 - REFERENCE FILTER -->
   <rect x="40" y="1122" width="780" height="168" rx="8" fill="#FDFEFE" stroke="#7F8C8D" stroke-width="1.5"/>
-  <text x="430" y="1144" text-anchor="middle" font-size="13" font-weight="bold" fill="#2C3E50">1b_reference_filter.py  &#x2014;  TgCPL Similarity Filter</text>
+  <text x="430" y="1144" text-anchor="middle" font-size="13" font-weight="bold" fill="#2C3E50">1b_reference_filter.py  &#x2014;  TgCPL Novelty Filter</text>
 
   <rect x="60" y="1152" width="310" height="124" rx="5" fill="#FDEDEC" stroke="#E74C3C" stroke-width="1"/>
   <text x="215" y="1170" text-anchor="middle" font-size="11" font-weight="bold" fill="#7B241C">Reference Leads</text>
@@ -164,25 +164,25 @@
   <text x="215" y="1214" text-anchor="middle" font-size="9.5" fill="#555">Cpd13 &#x2014; 497 nM TgCPL, 40&#xD7; sel.  (cycloheptyl P3)</text>
   <text x="215" y="1228" text-anchor="middle" font-size="9.5" font-weight="bold" fill="#7B241C">Cpd18 &#x2014; 207 nM TgCPL, 33&#xD7; sel.  &#x2605; BEST</text>
   <text x="215" y="1242" text-anchor="middle" font-size="9" font-style="italic" fill="#888">piperidinylethyl P2 + cyclohexyl-4-FBn P3</text>
-  <text x="215" y="1258" text-anchor="middle" font-size="9.5" fill="#555">Morgan FP Tanimoto  &#x2265; 0.30  to any lead</text>
-  <text x="215" y="1272" text-anchor="middle" font-size="9.5" fill="#555">Ranked by tanimoto_max (all 4 scores saved)</text>
+  <text x="215" y="1258" text-anchor="middle" font-size="9.5" fill="#C0392B">Morgan FP Tanimoto  &lt; 0.50  to ALL leads</text>
+  <text x="215" y="1272" text-anchor="middle" font-size="9.5" fill="#555">Explore novel scaffolds beyond known chemotype</text>
 
-  <rect x="430" y="1152" width="370" height="124" rx="5" fill="#EBF5FB" stroke="#3498DB" stroke-width="1"/>
-  <text x="615" y="1170" text-anchor="middle" font-size="11" font-weight="bold" fill="#154360">Optional Structural Filters</text>
-  <text x="615" y="1192" text-anchor="middle" font-size="10" font-weight="bold" fill="#154360">--require_basic_n</text>
-  <text x="615" y="1207" text-anchor="middle" font-size="9.5" fill="#555">At least 1 basic sp3 N</text>
-  <text x="615" y="1220" text-anchor="middle" font-size="9.5" fill="#555">Engages TgCPL Glu75/Asp218/Asp78</text>
-  <text x="615" y="1233" text-anchor="middle" font-size="9.5" fill="#555">Key for selectivity over HsCPL</text>
-  <text x="615" y="1252" text-anchor="middle" font-size="10" font-weight="bold" fill="#154360">--require_scaffold</text>
-  <text x="615" y="1267" text-anchor="middle" font-size="9.5" fill="#555">Cyanotriazine (N#Cc1ncncn1)</text>
-  <text x="615" y="1280" text-anchor="middle" font-size="9.5" fill="#555">+ morpholine (N1CCOCC1) warhead</text>
+  <rect x="430" y="1152" width="370" height="124" rx="5" fill="#FEF9E7" stroke="#F4D03F" stroke-width="1.5"/>
+  <text x="615" y="1170" text-anchor="middle" font-size="11" font-weight="bold" fill="#7D6608">Rationale: Novel Scaffold Exploration</text>
+  <text x="615" y="1190" text-anchor="middle" font-size="9.5" fill="#555">Top known leads max Tanimoto ~0.72</text>
+  <text x="615" y="1204" text-anchor="middle" font-size="9.5" fill="#555">(close analogs &#x2014; chemical space saturated)</text>
+  <text x="615" y="1222" text-anchor="middle" font-size="9.5" fill="#555">Novelty filter explores NEW chemotypes</text>
+  <text x="615" y="1236" text-anchor="middle" font-size="9.5" fill="#555">beyond cyanotriazine-morpholine scaffold</text>
+  <text x="615" y="1254" text-anchor="middle" font-size="9.5" fill="#7D6608">~18&#x2013;20M compounds pass (&#x223C;90%)</text>
+  <text x="615" y="1268" text-anchor="middle" font-size="9.5" fill="#555">Optional: --require_scaffold to restrict</text>
+  <text x="615" y="1282" text-anchor="middle" font-size="9" font-style="italic" fill="#999">--require_basic_n removed for novel mode</text>
 
   <line x1="430" y1="1290" x2="430" y2="1322" stroke="#555" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
   <!-- OUTPUT 3 -->
   <rect x="130" y="1324" width="600" height="40" rx="6" fill="#D5F5E3" stroke="#27AE60" stroke-width="1.5"/>
-  <text x="430" y="1341" text-anchor="middle" font-size="11" font-weight="bold" fill="#145A32">similar_ligands.csv  +  similar_fps.npy</text>
-  <text x="430" y="1357" text-anchor="middle" font-size="10" fill="#145A32">TgCPL-similar compounds, ranked by tanimoto_max</text>
+  <text x="430" y="1341" text-anchor="middle" font-size="11" font-weight="bold" fill="#145A32">novel_ligands.csv  +  novel_fps.npy</text>
+  <text x="430" y="1357" text-anchor="middle" font-size="10" fill="#145A32">Novel scaffold compounds (Tanimoto &lt; 0.50 to any lead)</text>
 
   <line x1="430" y1="1364" x2="430" y2="1396" stroke="#555" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
@@ -191,15 +191,15 @@
   <text x="430" y="1420" text-anchor="middle" font-size="13" font-weight="bold" fill="#2C3E50">2_cluster_pick.py  &#x2014;  Diversity Selection</text>
   <text x="430" y="1440" text-anchor="middle" font-size="10" fill="#555">Butina clustering on Morgan fingerprints</text>
   <text x="430" y="1456" text-anchor="middle" font-size="10" fill="#555">Tanimoto cutoff (default 0.4)  &#x2192;  one representative picked per cluster</text>
-  <text x="430" y="1472" text-anchor="middle" font-size="10" fill="#555">Cluster leader = compound with highest tanimoto_max to TgCPL leads</text>
-  <text x="430" y="1488" text-anchor="middle" font-size="10" fill="#555">Maximises chemical diversity while retaining TgCPL-relevant chemistry</text>
+  <text x="430" y="1472" text-anchor="middle" font-size="10" fill="#555">Trims ~18&#x2013;20M novel compounds to dockable set (5,000&#x2013;10,000)</text>
+  <text x="430" y="1488" text-anchor="middle" font-size="10" fill="#555">Maximises chemical diversity across novel scaffold space</text>
 
   <line x1="430" y1="1494" x2="430" y2="1526" stroke="#555" stroke-width="1.5" marker-end="url(#arrowhead)"/>
 
   <!-- FINAL OUTPUT -->
   <rect x="160" y="1528" width="540" height="60" rx="8" fill="#D5F5E3" stroke="#27AE60" stroke-width="2"/>
   <text x="430" y="1551" text-anchor="middle" font-size="13" font-weight="bold" fill="#0E6655">picked_ligands.csv</text>
-  <text x="430" y="1567" text-anchor="middle" font-size="10" fill="#145A32">Diverse, TgCPL-similar candidates</text>
+  <text x="430" y="1567" text-anchor="middle" font-size="10" fill="#145A32">Diverse, novel scaffold candidates for TgCPL</text>
   <text x="430" y="1581" text-anchor="middle" font-size="10" fill="#145A32">&#x2192; Docking against TgCPL (Glide / Vina)</text>
 
   <!-- LEGEND -->
@@ -219,9 +219,9 @@
   <text x="470" y="1662" font-size="10" fill="#333">P1 pool:  840 sec. amines  +  3,536 alcohols</text>
   <text x="470" y="1680" font-size="10" fill="#333">P2/P3 pool:  10,404,191 entries</text>
   <text x="470" y="1698" font-size="10" fill="#333">Assembly A:  68.9M pairs (prefiltered) / 8.74B (unfiltered)  |  Assembly B:  290M / 36.8B</text>
-  <text x="470" y="1716" font-size="10" fill="#333">Similarity threshold:  Tanimoto &#x2265; 0.30 (1b step)</text>
+  <text x="470" y="1716" font-size="10" fill="#333">Novelty threshold:  Tanimoto &lt; 0.50 to any lead (1b step)</text>
   <text x="470" y="1734" font-size="10" fill="#333">Pre-filter option:  Tanimoto &#x2265; 0.20 (pre-assembly)</text>
   <text x="470" y="1752" font-size="10" fill="#333">Script: 0_build_enamine.py &#x2192; 1_fingerprint.py &#x2192; 1b_reference_filter.py &#x2192; 2_cluster_pick.py</text>
   <text x="430" y="1778" text-anchor="middle" font-size="9" fill="#999">TgCPL ENAMINE Campaign  |  O'Meara Lab  |  University of Michigan</text>
 
-</svg>
+<metadata><c2pa:manifest>AAAWgmp1bWIAAAAeanVtZGMycGEAEQAQgAAAqgA4m3EDYzJwYQAAABZcanVtYgAAAEdqdW1kYzJtYQARABCAAACqADibcQN1cm46YzJwYTo5ZjFhNjQ2Yi0yYzBjLTQxYTgtOGE5NS05ZDRhMWQwODU2ZmQAAAADl2p1bWIAAAApanVtZGMyYXMAEQAQgAAAqgA4m3EDYzJwYS5hc3NlcnRpb25zAAAAALxqdW1iAAAARGp1bWRjYm9yABEAEIAAAKoAOJtxE2MycGEuaW5ncmVkaWVudC52MwAAAAAYYzJzaDBPF7r+dR0IIGMF6Ae6b2oAAABwY2JvcqNpZGM6Zm9ybWF0bWltYWdlL3N2Zyt4bWxqaW5zdGFuY2VJRHgseG1wOmlpZDpkYTAyNjQ5Zi04MDcwLTQ3NzktODA5ZC1lZTNmNDc3M2RkNzZscmVsYXRpb25zaGlwaHBhcmVudE9mAAAB4mp1bWIAAABBanVtZGNib3IAEQAQgAAAqgA4m3ETYzJwYS5hY3Rpb25zLnYyAAAAABhjMnNoGvsye3larlUinLDUvxG9MQAAAZljYm9yomdhY3Rpb25zgqJmYWN0aW9ua2MycGEub3BlbmVkanBhcmFtZXRlcnOha2luZ3JlZGllbnRzgaJjdXJseC1zZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmluZ3JlZGllbnQudjNkaGFzaFggsTT+aosUn/qY7xierE2j/GdiXLIfhxIxBK3taqKGdMqkZmFjdGlvbngdY29tLmFudGhyb3BpYy5jbGF1ZGUucHJvdmlkZWRqcGFyYW1ldGVyc6F4H2NvbS5hbnRocm9waWMub3JpZ2luLWNvbmZpZGVuY2VndW5rbm93bmtkZXNjcmlwdGlvbnhmQ2xhdWRlIHByb3ZpZGVkIHRoaXMgZmlsZSBhdCB0aGUgcmVxdWVzdCBvZiBhIHVzZXIgYW5kIG1heSBoYXZlIGNyZWF0ZWQgb3IgbW9kaWZpZWQgdGhlIGZpbGUgY29udGVudHMubXNvZnR3YXJlQWdlbnShZG5hbWVmQ2xhdWRlcmFsbEFjdGlvbnNJbmNsdWRlZPUAAADIanVtYgAAAEBqdW1kY2JvcgARABCAAACqADibcRNjMnBhLmhhc2guZGF0YQAAAAAYYzJzaGKFkoqXq7ZanqhgfT3JvpEAAACAY2JvcqVjYWxnZnNoYTI1NmNwYWRMAAAAAAAAAAAAAAAAZGhhc2hYICDmmArnijsp1DueYLsY9QB5HGpSZbpaqJYLS9cSMglWZG5hbWVuanVtYmYgbWFuaWZlc3RqZXhjbHVzaW9uc4GiZXN0YXJ0GU4ZZmxlbmd0aBkeBAAAAj5qdW1iAAAAJ2p1bWRjMmNsABEAEIAAAKoAOJtxA2MycGEuY2xhaW0udjIAAAACD2Nib3KlY2FsZ2ZzaGEyNTZpc2lnbmF0dXJleE1zZWxmI2p1bWJmPS9jMnBhL3VybjpjMnBhOjlmMWE2NDZiLTJjMGMtNDFhOC04YTk1LTlkNGExZDA4NTZmZC9jMnBhLnNpZ25hdHVyZWppbnN0YW5jZUlEeCx4bXA6aWlkOjc5MjVjMDRmLWZiNmYtNGQ4NS1hMGRlLTc4ZDY1ZmJlYjllMXJjcmVhdGVkX2Fzc2VydGlvbnODomN1cmx4LXNlbGYjanVtYmY9YzJwYS5hc3NlcnRpb25zL2MycGEuaW5ncmVkaWVudC52M2RoYXNoWCCxNP5qixSf+pjvGJ6sTaP8Z2Jcsh+HEjEEre1qooZ0yqJjdXJseCpzZWxmI2p1bWJmPWMycGEuYXNzZXJ0aW9ucy9jMnBhLmFjdGlvbnMudjJkaGFzaFggtx+c00u3orYAFZkYagz49UP/6NtaO74YW7eUkOL0VdiiY3VybHgpc2VsZiNqdW1iZj1jMnBhLmFzc2VydGlvbnMvYzJwYS5oYXNoLmRhdGFkaGFzaFggNB75xXPIlNjrGtRtAbaYcsN3tg2l/qb6SZogNdXL8aZ0Y2xhaW1fZ2VuZXJhdG9yX2luZm+jZG5hbWVvQW50aHJvcGljIEZpbGVzZ3ZlcnNpb25lMS4wLjBrc3BlY1ZlcnNpb25lMi40LjAAABA4anVtYgAAAChqdW1kYzJjcwARABCAAACqADibcQNjMnBhLnNpZ25hdHVyZQAAABAIY2JvctKEWQISogEmGCFZAgowggIGMIIBjaADAgECAhRA5aAK7sI50L64g/oGQgU9Z1UTADAKBggqhkjOPQQDAzBJMRcwFQYDVQQKEw5BbnRocm9waWMsIFBCQzEuMCwGA1UEAxMlQW50aHJvcGljIENvbnRlbnQgQ3JlZGVudGlhbHMgUm9vdCBDQTAeFw0yNjA4MDcxODQzNTZaFw0yODA4MDYxOTQzNTZaMEQxFzAVBgNVBAoTDkFudGhyb3BpYywgUEJDMSkwJwYDVQQDEyBBbnRocm9waWMgQ2xhdWRlIENvbnRlbnQgU2lnbmluZzBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJh6CmvLUBgFFNU0vUKlOVtE6djd17L5SuwX0LemFisBM3dkd/3cyjxFA3Qo5S46fX0/ihY0VZ7mfb9KF703t5OjWDBWMA4GA1UdDwEB/wQEAwIHgDAVBgNVHSUEDjAMBgorBgEEAYPoXgIBMAwGA1UdEwEB/wQCMAAwHwYDVR0jBBgwFoAUzlHiBIFOZFsj+OPEz5o+nMHXXMIwCgYIKoZIzj0EAwMDZwAwZAIwMXMdFJ4BetLLVY7ORuE9noqbbAZOZn/aArXyTwFAZfKrPzxF2vPoJNf1+UCdg1XGAjBwX1zd9WGqYkqmL5SFqw1QySjr1zJfpJM9+1rdDwSPLMOPOjKuiXjoU/pUUeG9RwmhY3BhZFkNngAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAPZYQJOBqtMvl25NUiWs/1zLjksjTlpF+15pH6CvZ84mlI+jfuDdRvJbSJmT00rdJmaBjT3V8OtJZXeivf/Utlmj164=</c2pa:manifest></metadata></svg>
