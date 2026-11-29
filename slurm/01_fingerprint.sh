@@ -18,7 +18,7 @@ source ~/.bashrc
 conda activate enamine-builder    # or: module load python/3.11; pip install -r requirements.txt
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 DATA_DIR="${DATA_DIR:-${SCRIPT_DIR}/../../Data/ENAMINE/20261022}"   # override with: DATA_DIR=/path/to/data sbatch ...
 OUT_DIR="${OUT_DIR:-${SCRIPT_DIR}/results/fingerprints}"
 

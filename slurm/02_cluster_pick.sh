@@ -17,7 +17,7 @@ source ~/.bashrc
 conda activate enamine-builder
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 SIM_DIR="${SIM_DIR:-${SCRIPT_DIR}/results/reference_filter}"   # output of step 01b
 OUT_DIR="${OUT_DIR:-${SCRIPT_DIR}/results/cluster_pick}"
 
