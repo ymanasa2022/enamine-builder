@@ -1,8 +1,8 @@
 #!/bin/bash
 #SBATCH --job-name=enamine_fp
-#SBATCH --account=ACCOUNT          # <-- set your cluster account
+#SBATCH --account=maom99          # <-- set your cluster account
 #SBATCH --partition=standard       # <-- set your partition
-#SBATCH --time=12:00:00
+#SBATCH --time=24:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=1
@@ -18,7 +18,7 @@ source /nfs/turbo/umms-maom/ymanasa/miniconda3/etc/profile.d/conda.sh
 conda activate boltz_analysis_env
 
 # ── Paths ─────────────────────────────────────────────────────────────────────
-SCRIPT_DIR="${SLURM_SUBMIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+SCRIPT_DIR="/home/ymanasa/turbo/ymanasa/campaigns/tgcpl-martin-campaign/scripts/enamine-builder"
 DATA_DIR="${DATA_DIR:-${SCRIPT_DIR}/../../Data/ENAMINE/20261022}"   # override with: DATA_DIR=/path/to/data sbatch ...
 OUT_DIR="${OUT_DIR:-${SCRIPT_DIR}/results/fingerprints}"
 
