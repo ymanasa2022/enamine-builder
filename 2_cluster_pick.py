@@ -165,13 +165,26 @@ def main(args):
 
     # ── Load ──
     print(f"\n── Loading inputs ───────────────────────────────────────────")
-    fp_array = np.load(args.fingerprints)
+    fp_array = np.load(args.fingerprints, mmap_mode='r')   # keep on disk; don't load 21 GB into RAM
     df       = pd.read_csv(args.ligands)
+    n_total  = len(fp_array)
     print(f"  Fingerprints: {fp_array.shape}")
-    print(f"  Ligands:      {len(df):,}")
-    assert len(fp_array) == len(df), (
-        f"Row count mismatch: fingerprints={len(fp_array)}, ligands={len(df)}"
+    print(f"  Ligands:      {n_total:,}")
+    assert n_total == len(df), (
+        f"Row count mismatch: fingerprints={n_total}, ligands={len(df)}"
     )
+
+    # ── Subsample (required for large inputs) ──────────────────────────────────
+    if args.subsample is not None and args.subsample < n_total:
+        print(f"\n── Subsampling ──────────────────────────────────────────────")
+        rng  = np.random.default_rng(args.seed)
+        idx  = np.sort(rng.choice(n_total, size=args.subsample, replace=False))
+        print(f"  Randomly selected {args.subsample:,} of {n_total:,} compounds (seed={args.seed})")
+        fp_array = np.array(fp_array[idx], dtype=np.int8)   # materialise only the subsample
+        df       = df.iloc[idx].reset_index(drop=True)
+        print(f"  Subsample shape: {fp_array.shape}")
+    else:
+        fp_array = np.array(fp_array, dtype=np.int8)         # small enough — load fully
 
     # ── PCA ──
     pca_features = run_pca(fp_array, variance_threshold=args.pca_variance)
@@ -242,4 +255,9 @@ if __name__ == '__main__':
                         help='Molecules to pick per cluster (default: 1).')
     parser.add_argument('--seed', type=int, default=42,
                         help='Random seed for UMAP + KMeans (default: 42).')
+    # Subsampling (essential for large inputs like the novelty filter output ~20M)
+    parser.add_argument('--subsample', type=int, default=None,
+                        help='Randomly subsample this many compounds before PCA/UMAP. '
+                             'Recommended for inputs >500k (e.g. --subsample 300000). '
+                             'Scientifically sound for combinatorial libraries.')
     main(parser.parse_args())

@@ -2,7 +2,7 @@
 #SBATCH --job-name=enamine_cluster
 #SBATCH --account=ACCOUNT          # <-- set your cluster account
 #SBATCH --partition=standard       # <-- set your partition
-#SBATCH --time=8:00:00
+#SBATCH --time=24:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8          # UMAP and KMeans use threading
@@ -31,13 +31,16 @@ echo "Host       : $(hostname)"
 echo "Started    : $(date)"
 
 # ── Run ───────────────────────────────────────────────────────────────────────
-# --n_clusters 500: aim for ~500 diverse clusters; adjust based on how many
-#                   compounds survive 1b_reference_filter (aim for ~1-2K picks)
+# Input: ~20.6M novel scaffold compounds from novelty filter (Tanimoto < 0.50)
+# --subsample 200000: randomly take 200k before PCA/UMAP (safe for 64G RAM;
+#                     combinatorial library diversity well-captured by this subset)
+# --n_clusters 2500:  2,500 diverse picks → manageable Glide SP docking campaign
 python3 "${SCRIPT_DIR}/2_cluster_pick.py" \
     --fingerprints "${SIM_DIR}/similar_fps.npy" \
     --ligands      "${SIM_DIR}/similar_ligands.csv" \
     --out_dir      "${OUT_DIR}" \
-    --n_clusters   500 \
+    --subsample    200000 \
+    --n_clusters   2500 \
     --seed         42
 
 echo "Finished : $(date)"
