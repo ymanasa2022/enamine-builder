@@ -1,12 +1,12 @@
 #!/bin/bash
 #SBATCH --job-name=enamine_cluster
-#SBATCH --account=ACCOUNT          # <-- set your cluster account
-#SBATCH --partition=standard       # <-- set your partition
+#SBATCH --account=maom99          
+#SBATCH --partition=standard       
 #SBATCH --time=24:00:00
 #SBATCH --nodes=1
 #SBATCH --ntasks=1
 #SBATCH --cpus-per-task=8          # UMAP and KMeans use threading
-#SBATCH --mem=64G
+#SBATCH --mem=100G
 #SBATCH --output=logs/02_cluster_pick_%j.out
 #SBATCH --error=logs/02_cluster_pick_%j.err
 #SBATCH --mail-type=END,FAIL
