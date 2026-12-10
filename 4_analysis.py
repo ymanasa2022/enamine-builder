@@ -48,6 +48,13 @@ Computed columns
                     brenk_desc and discount alerts on the warhead itself.
     medchem_pass    True if no PAINS and no Brenk alerts (conservative composite)
 
+  NIBR structural filter (--nibr flag, requires: pip install medchem)
+    nibr_pass           True if NIBR severity is not SEVERE
+    nibr_severity       ACCEPTABLE / MODERATE / SEVERE
+    nibr_covalent_motif Number of covalent reactive motifs detected by NIBR
+                        (vinyl sulfones, warheads Brenk can miss — KEY for covalent campaign)
+    nibr_reasons        Semicolon-joined NIBR alert descriptions
+
   ENAMINE (--enamine flag)
     enamine_price_usd_mg   Cheapest price per mg in USD
     enamine_availability   Catalogue availability string
@@ -67,6 +74,13 @@ Usage
       --output  results/analysis/tgcpl_top50.xlsx \\
       --top-n   50 \\
       --enamine
+
+  # Add NIBR structural filter (catches warheads Brenk misses; needs medchem):
+  #   pip install medchem
+  python3 4_analysis.py \\
+      --input   results/docking/predictions.csv \\
+      --output  results/analysis/tgcpl_top200.xlsx \\
+      --nibr
 
   # Via SLURM (see slurm/04_analysis.sh):
   sbatch slurm/04_analysis.sh
@@ -101,6 +115,17 @@ except ImportError:
         "  source /nfs/turbo/umms-maom/ymanasa/miniconda3/etc/profile.d/conda.sh\n"
         "  conda activate boltz_analysis_env"
     )
+
+# ── medchem / NIBR (optional) ─────────────────────────────────────────────────
+def _load_nibr():
+    """Return mc.structural.NIBRFilters() instance, or None if medchem not installed."""
+    try:
+        import medchem as mc
+        return mc.structural.NIBRFilters()
+    except Exception:
+        return None
+
+_nibr_filter = None  # loaded lazily when --nibr is used
 
 # ── SA Score loader ────────────────────────────────────────────────────────────
 def _load_sascorer():
@@ -238,6 +263,62 @@ def calc_props(smiles: str) -> dict:
         mol_ok=True,
     )
 
+# ── NIBR structural filter ─────────────────────────────────────────────────────
+_NIBR_EMPTY = dict(
+    nibr_pass=None,
+    nibr_severity='',
+    nibr_covalent_motif=float('nan'),
+    nibr_reasons='',
+)
+
+def calc_nibr(df: pd.DataFrame, smiles_col: str) -> pd.DataFrame:
+    """
+    Run NIBR structural filter on the SMILES column.
+    Returns a DataFrame with nibr_* columns aligned to df.index.
+
+    NIBR catches reactive/undesirable groups that Brenk misses (e.g. vinyl
+    sulfones) and also reports n_covalent_motif — the number of covalent
+    warhead motifs per compound.  Critical context for a covalent campaign:
+    n_covalent_motif > 0 is EXPECTED and DESIRED; use nibr_severity to
+    distinguish intentional warheads (ACCEPTABLE/MODERATE) from genuinely
+    toxic alerts (SEVERE).
+    """
+    global _nibr_filter
+    if _nibr_filter is None:
+        _nibr_filter = _load_nibr()
+    if _nibr_filter is None:
+        print(
+            "[WARN] medchem not installed — NIBR columns will be empty.\n"
+            "       Fix: pip install medchem"
+        )
+        return pd.DataFrame([_NIBR_EMPTY.copy() for _ in range(len(df))],
+                            index=df.index)
+
+    mols = [Chem.MolFromSmiles(str(s)) for s in df[smiles_col]]
+    result = _nibr_filter(mols=mols, keep_details=True)
+
+    rows = []
+    for _, r in result.iterrows():
+        sev = str(r.get('severity', '') or '')
+        reasons_raw = r.get('reasons', '') or ''
+        if isinstance(reasons_raw, list):
+            reasons_str = '; '.join(str(x) for x in reasons_raw if x)
+        else:
+            reasons_str = str(reasons_raw)
+        n_cov = r.get('n_covalent_motif', float('nan'))
+        try:
+            n_cov = int(n_cov) if n_cov == n_cov else float('nan')
+        except (TypeError, ValueError):
+            n_cov = float('nan')
+        rows.append(dict(
+            nibr_pass=(sev != 'SEVERE'),
+            nibr_severity=sev,
+            nibr_covalent_motif=n_cov,
+            nibr_reasons=reasons_str,
+        ))
+
+    return pd.DataFrame(rows, index=df.index)
+
 # ── ENAMINE REST API ───────────────────────────────────────────────────────────
 _ENAMINE_URL = "https://enaminestore.com/api/v1/catalogue"
 _ENAMINE_HDR = {"Accept": "application/json"}
@@ -299,6 +380,7 @@ _COL_ORDER = [
     'pains_alert', 'pains_desc',
     'brenk_alert', 'brenk_desc',
     'medchem_pass',
+    'nibr_pass', 'nibr_severity', 'nibr_covalent_motif', 'nibr_reasons',
     'enamine_price_usd_mg', 'enamine_availability', 'enamine_ship_days',
 ]
 _COL_LABELS = {
@@ -323,6 +405,10 @@ _COL_LABELS = {
     'brenk_alert':           'Brenk\nAlert',
     'brenk_desc':            'Brenk Description\n(⚠ warheads expected for covalent)',
     'medchem_pass':          'MedChem\nPass',
+    'nibr_pass':             'NIBR\nPass',
+    'nibr_severity':         'NIBR\nSeverity',
+    'nibr_covalent_motif':   'Covalent\nMotifs (NIBR)',
+    'nibr_reasons':          'NIBR Reasons\n(⚠ covalent motifs DESIRED here)',
     'enamine_price_usd_mg':  'Price\n(USD/mg)',
     'enamine_availability':  'Availability',
     'enamine_ship_days':     'Ship Days',
@@ -336,11 +422,13 @@ _COL_WIDTHS = {
     'pains_alert': 9, 'pains_desc': 28,
     'brenk_alert': 9, 'brenk_desc': 32,
     'medchem_pass': 10,
+    'nibr_pass': 9, 'nibr_severity': 11, 'nibr_covalent_motif': 13, 'nibr_reasons': 34,
     'enamine_price_usd_mg': 13, 'enamine_availability': 16, 'enamine_ship_days': 11,
 }
 
 
-def _ordered_cols(df: pd.DataFrame, include_enamine: bool) -> list[str]:
+def _ordered_cols(df: pd.DataFrame, include_enamine: bool,
+                  include_nibr: bool = False) -> list[str]:
     base  = list(_COL_ORDER)
     extra = [c for c in df.columns if c not in base and c != 'mol_ok']
     insert = base.index('smiles') + 1
@@ -348,15 +436,18 @@ def _ordered_cols(df: pd.DataFrame, include_enamine: bool) -> list[str]:
     ordered = [c for c in ordered if c in df.columns]
     if not include_enamine:
         ordered = [c for c in ordered if not c.startswith('enamine_')]
+    if not include_nibr:
+        ordered = [c for c in ordered if not c.startswith('nibr_')]
     return ordered
 
 
-def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool):
+def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool,
+                 include_nibr: bool = False):
     import openpyxl
     from openpyxl.styles import PatternFill, Font, Alignment, Border, Side
     from openpyxl.formatting.rule import ColorScaleRule
 
-    cols = _ordered_cols(df, include_enamine)
+    cols = _ordered_cols(df, include_enamine, include_nibr)
     if df.empty:
         ws.cell(row=1, column=1, value='(no data)')
         return
@@ -390,9 +481,29 @@ def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool):
             c = ws.cell(row=ri, column=ci, value=val)
             c.border = bdr
 
-            if col in ('ro5_pass', 'medchem_pass'):
+            if col in ('ro5_pass', 'medchem_pass', 'nibr_pass'):
                 c.fill = yes_fill if val else no_fill
                 c.alignment = Alignment(horizontal='center')
+            elif col == 'nibr_severity':
+                sev_color = {
+                    'SEVERE': 'FFC7CE',
+                    'MODERATE': 'FFEB9C',
+                    'ACCEPTABLE': 'C6EFCE',
+                }.get(str(val).upper(), 'FFFFFF')
+                c.fill = PatternFill('solid', fgColor=sev_color)
+                c.alignment = Alignment(horizontal='center')
+            elif col == 'nibr_covalent_motif':
+                # Highlight non-zero covalent motif count in amber (expected/desired)
+                try:
+                    cov = int(val)
+                    c.fill = PatternFill('solid', fgColor='FFD966') if cov > 0 else bg
+                except (TypeError, ValueError):
+                    c.fill = bg
+                c.alignment = Alignment(horizontal='right')
+            elif col == 'nibr_reasons':
+                c.font = Font(size=8, color='8B0000' if val else '666666')
+                c.alignment = Alignment(horizontal='left', wrap_text=True)
+                c.fill = bg
             elif col in ('pains_alert', 'brenk_alert'):
                 c.fill = warn_fill if val else bg
                 c.alignment = Alignment(horizontal='center')
@@ -440,25 +551,27 @@ def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool):
 
 
 def write_excel(df: pd.DataFrame, out_path: str,
-                include_enamine: bool, top_n: int):
+                include_enamine: bool, top_n: int, include_nibr: bool = False):
     import openpyxl
     wb = openpyxl.Workbook()
+
+    kw = dict(include_enamine=include_enamine, include_nibr=include_nibr)
 
     # Sheet 1: All top-N (sorted by docking score)
     ws1 = wb.active
     ws1.title = f'Top {top_n} Hits'
-    _write_sheet(ws1, df, include_enamine)
+    _write_sheet(ws1, df, **kw)
 
     # Sheet 2: Ro5-compliant subset
     if 'ro5_pass' in df.columns:
         ws2 = wb.create_sheet('Ro5 Pass')
-        _write_sheet(ws2, df[df['ro5_pass'] == True], include_enamine)
+        _write_sheet(ws2, df[df['ro5_pass'] == True], **kw)
 
     # Sheet 3: MedChem pass (no PAINS, no Brenk)
     if 'medchem_pass' in df.columns:
         ws3 = wb.create_sheet('MedChem Pass')
         mc_df = df[df['medchem_pass'] == True]
-        _write_sheet(ws3, mc_df, include_enamine)
+        _write_sheet(ws3, mc_df, **kw)
 
     # Sheet 4: Most synthetically tractable top-50 (SA ≤ 4, MedChem pass)
     if 'sa_score' in df.columns:
@@ -467,7 +580,7 @@ def write_excel(df: pd.DataFrame, out_path: str,
             (df.get('medchem_pass', pd.Series([True] * len(df), index=df.index)) == True)
         ].head(50)
         ws4 = wb.create_sheet('Best Tractable (SA≤4)')
-        _write_sheet(ws4, tractable, include_enamine)
+        _write_sheet(ws4, tractable, **kw)
 
     wb.save(out_path)
     print(f"  Excel → {out_path}")
@@ -487,6 +600,11 @@ def main():
                     help='Number of top hits to analyse (default: 200)')
     ap.add_argument('--enamine',    action='store_true',
                     help='Query ENAMINE Store API for pricing / availability')
+    ap.add_argument('--nibr',       action='store_true',
+                    help='Run NIBR structural filter (requires: pip install medchem); '
+                         'adds nibr_pass, nibr_severity, nibr_covalent_motif, nibr_reasons columns. '
+                         'nibr_covalent_motif counts warhead motifs — non-zero is EXPECTED '
+                         'and DESIRED for a covalent campaign.')
     ap.add_argument('--score-col',  default=None,
                     help='Docking score column name (auto-detected if omitted)')
     ap.add_argument('--smiles-col', default='smiles',
@@ -536,6 +654,17 @@ def main():
     if n_fail:
         print(f"  [WARN] {n_fail} unparseable SMILES — scores set to NaN")
 
+    # ── NIBR structural filter ────────────────────────────────────────────────
+    if args.nibr:
+        print("Running NIBR structural filter (medchem) ...")
+        nibr_df = calc_nibr(df, args.smiles_col)
+        df = pd.concat([df, nibr_df], axis=1)
+        if 'nibr_severity' in df.columns:
+            sev_counts = df['nibr_severity'].value_counts()
+            n_cov = (df['nibr_covalent_motif'].fillna(0) > 0).sum()
+            print(f"  NIBR severity: {dict(sev_counts)}")
+            print(f"  Covalent motif count > 0: {n_cov}/{top_n}  (warheads — expected for covalent campaign)")
+
     # ── ENAMINE pricing ───────────────────────────────────────────────────────
     if args.enamine:
         est_min = top_n * (_THROTTLE_S + 0.1) / 60
@@ -575,13 +704,21 @@ def main():
     if 'medchem_pass' in df.columns:
         m = df['medchem_pass'].sum()
         print(f"  MedChem pass   : {m}/{top_n}  ({100*m/top_n:.1f}%)")
+    if args.nibr and 'nibr_pass' in df.columns:
+        n_nibr = df['nibr_pass'].sum()
+        n_sev  = (df['nibr_severity'] == 'SEVERE').sum()
+        n_cov  = (df['nibr_covalent_motif'].fillna(0) > 0).sum()
+        print(f"  NIBR pass      : {n_nibr}/{top_n}  ({100*n_nibr/top_n:.1f}%)")
+        print(f"  NIBR SEVERE    : {n_sev}/{top_n}")
+        print(f"  Covalent motifs: {n_cov}/{top_n}  (non-zero = warhead detected by NIBR)")
     if args.enamine and 'enamine_price_usd_mg' in df.columns:
         found = df['enamine_price_usd_mg'].notna().sum()
         print(f"  ENAMINE found  : {found}/{top_n}")
 
     # ── Write outputs ─────────────────────────────────────────────────────────
     print(f"\nWriting outputs ...")
-    write_excel(df, args.output, include_enamine=args.enamine, top_n=top_n)
+    write_excel(df, args.output, include_enamine=args.enamine,
+                top_n=top_n, include_nibr=args.nibr)
 
     csv_out = args.output.replace('.xlsx', '.csv')
     df.drop(columns=['mol_ok'], errors='ignore').to_csv(csv_out, index=False)
