@@ -331,9 +331,16 @@ def calc_nibr(df: pd.DataFrame, smiles_col: str) -> pd.DataFrame:
     return pd.DataFrame(rows, index=df.index)
 
 # ── ENAMINE REST API ───────────────────────────────────────────────────────────
-_ENAMINE_URL = "https://enaminestore.com/api/v1/catalogue"
-_ENAMINE_HDR = {"Accept": "application/json"}
-_THROTTLE_S  = 0.3
+_ENAMINE_BASE = "https://new.enaminestore.com/api/v1/catalog"
+_ENAMINE_HDR  = {
+    "Accept": "application/json",
+    "User-Agent": (
+        "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) "
+        "AppleWebKit/537.36 (KHTML, like Gecko) "
+        "Chrome/120.0.0.0 Safari/537.36"
+    ),
+}
+_THROTTLE_S  = 2.0   # API recommends generous spacing
 
 # All possible ENAMINE output keys — NaN/None for whichever format doesn't apply
 _ENAMINE_SINGLE_KEYS = ('enamine_price_usd_mg', 'enamine_availability', 'enamine_ship_days')
@@ -359,51 +366,70 @@ def _parse_bb_ids(substance_id: str) -> tuple[str, str]:
     return bb1, bb2
 
 
-def _cheapest_per_mg(packs: list) -> float | None:
+def _cheapest_per_mg(samples: list) -> "float | None":
+    """ENAMINE /price API: each sample has amount, measure (mg/g/kg), price."""
     best = None
-    for p in packs:
-        amt  = p.get('amount', 0)
-        cost = p.get('price',  0)
-        if amt and cost:
+    for s in samples:
+        amt     = s.get('amount', 0) or 0
+        measure = (s.get('measure') or 'mg').lower()
+        cost    = s.get('price',  0) or 0
+        if not amt or not cost:
+            continue
+        if measure == 'mg':
             ppm = cost / amt
-            if best is None or ppm < best:
-                best = ppm
+        elif measure == 'g':
+            ppm = cost / (amt * 1_000)
+        elif measure == 'kg':
+            ppm = cost / (amt * 1_000_000)
+        else:
+            continue
+        if best is None or ppm < best:
+            best = ppm
     return round(best, 4) if best else None
 
 
-def _query_one(catalog_id: str, retries: int = 3) -> dict | None:
+def _cat_for_id(catalog_id: str) -> str:
+    cid = catalog_id.upper()
+    if cid.startswith('BBV-') or cid.startswith('EN300-'):
+        return 'BB'
+    if cid.startswith('EBC-'):
+        return 'EBC'
+    return 'SCR' 
+
+
+def _query_one(catalog_id: str, retries: int = 3):
     """
-    Query ENAMINE for a single catalog ID.
-    Returns dict with keys: price_usd_mg, availability, ship_days
-    or None if not found / error.
+    Query new.enaminestore.com /api/v1/catalog/price.
+    Params: id=<id>&cat=<BB|SCR|EBC>&cur=USD
+    Returns dict(price_usd_mg, availability, ship_days) or None.
     """
-    params = {'query': catalog_id, 'mode': 'exact', 'currency': 'USD', 'test': 'false'}
+    cat = _cat_for_id(catalog_id)
+    url = _ENAMINE_BASE + "/price"
+    params = {"id": catalog_id, "cat": cat, "cur": "USD"}
     for attempt in range(retries):
         try:
-            r = requests.get(_ENAMINE_URL, params=params,
-                             headers=_ENAMINE_HDR, timeout=12)
+            time.sleep(_THROTTLE_S)
+            r = requests.get(url, params=params, headers=_ENAMINE_HDR, timeout=15)
             if r.status_code == 429:
-                time.sleep(2 ** attempt + 1)
+                time.sleep(5 * (attempt + 1))
                 continue
-            if r.status_code != 200:
+            if r.status_code != 200 or not r.text.strip():
                 return None
             data = r.json()
-            hits = data if isinstance(data, list) else data.get('data', [])
-            if not hits:
-                return None
-            h = hits[0]
+            samples = data.get("samples", [])
+            price = _cheapest_per_mg(samples)
+            availability = "In Stock" if samples else "Not available"
             return {
-                'price_usd_mg': _cheapest_per_mg(h.get('packs', [])),
-                'availability':  h.get('availability', h.get('status')),
-                'ship_days':     h.get('deliveryDays'),
+                "price_usd_mg": price,
+                "availability":  availability,
+                "ship_days":     None,
             }
         except requests.RequestException as exc:
             if attempt == retries - 1:
                 print(f"  [WARN] ENAMINE API ({catalog_id}): {exc}")
             else:
-                time.sleep(1)
+                time.sleep(2)
     return None
-
 
 def lookup_enamine(substance_id: str) -> dict:
     """
