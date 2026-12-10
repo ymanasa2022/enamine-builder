@@ -56,9 +56,20 @@ Computed columns
     nibr_reasons        Semicolon-joined NIBR alert descriptions
 
   ENAMINE (--enamine flag)
-    enamine_price_usd_mg   Cheapest price per mg in USD
-    enamine_availability   Catalogue availability string
-    enamine_ship_days      Estimated shipping days
+    For single-catalog IDs (e.g. Z12345678):
+      enamine_price_usd_mg   Cheapest price per mg in USD
+      enamine_availability   Catalogue availability string
+      enamine_ship_days      Estimated shipping days
+
+    For combinatorial IDs in BB1::BB2_EBC-XXXXX format (enamine-builder output):
+      bb1_id / bb2_id              Building block catalog IDs
+      bb1_price_usd_mg             Cheapest $/mg for building block 1
+      bb1_availability             Stock status for BB1 (In Stock / Make-on-demand / …)
+      bb1_ship_days                Estimated ship days for BB1
+      bb2_price_usd_mg             Same for building block 2
+      bb2_availability             Stock status for BB2
+      bb2_ship_days                Ship days for BB2
+    Both BBs must be "In Stock" for fast procurement; "Make-on-demand" = weeks.
 
 Usage
 -----
@@ -324,6 +335,29 @@ _ENAMINE_URL = "https://enaminestore.com/api/v1/catalogue"
 _ENAMINE_HDR = {"Accept": "application/json"}
 _THROTTLE_S  = 0.3
 
+# All possible ENAMINE output keys — NaN/None for whichever format doesn't apply
+_ENAMINE_SINGLE_KEYS = ('enamine_price_usd_mg', 'enamine_availability', 'enamine_ship_days')
+_ENAMINE_BB_KEYS = (
+    'bb1_id', 'bb1_price_usd_mg', 'bb1_availability', 'bb1_ship_days',
+    'bb2_id', 'bb2_price_usd_mg', 'bb2_availability', 'bb2_ship_days',
+)
+_ENAMINE_EMPTY_SINGLE = {k: None for k in _ENAMINE_SINGLE_KEYS}
+_ENAMINE_EMPTY_BB     = {k: None for k in _ENAMINE_BB_KEYS}
+
+
+def _is_combinatorial(substance_id: str) -> bool:
+    """True for BB1::BB2_EBC-XXXXX style combinatorial compound IDs."""
+    return '::' in substance_id
+
+
+def _parse_bb_ids(substance_id: str) -> tuple[str, str]:
+    """Split 'BB1::BB2_EBC-XXXXX' → ('BB1', 'BB2')."""
+    parts = substance_id.split('::')
+    bb1 = parts[0].strip()
+    bb2_raw = parts[1] if len(parts) > 1 else ''
+    bb2 = bb2_raw.split('_EBC')[0].strip()
+    return bb1, bb2
+
 
 def _cheapest_per_mg(packs: list) -> float | None:
     best = None
@@ -337,13 +371,13 @@ def _cheapest_per_mg(packs: list) -> float | None:
     return round(best, 4) if best else None
 
 
-def lookup_enamine(substance_id: str, retries: int = 3) -> dict:
-    out = {
-        'enamine_price_usd_mg': None,
-        'enamine_availability': None,
-        'enamine_ship_days':    None,
-    }
-    params = {'query': substance_id, 'mode': 'exact', 'currency': 'USD', 'test': 'false'}
+def _query_one(catalog_id: str, retries: int = 3) -> dict | None:
+    """
+    Query ENAMINE for a single catalog ID.
+    Returns dict with keys: price_usd_mg, availability, ship_days
+    or None if not found / error.
+    """
+    params = {'query': catalog_id, 'mode': 'exact', 'currency': 'USD', 'test': 'false'}
     for attempt in range(retries):
         try:
             r = requests.get(_ENAMINE_URL, params=params,
@@ -352,22 +386,66 @@ def lookup_enamine(substance_id: str, retries: int = 3) -> dict:
                 time.sleep(2 ** attempt + 1)
                 continue
             if r.status_code != 200:
-                break
+                return None
             data = r.json()
             hits = data if isinstance(data, list) else data.get('data', [])
             if not hits:
-                break
+                return None
             h = hits[0]
-            out['enamine_price_usd_mg'] = _cheapest_per_mg(h.get('packs', []))
-            out['enamine_availability'] = h.get('availability', h.get('status'))
-            out['enamine_ship_days']    = h.get('deliveryDays')
-            break
+            return {
+                'price_usd_mg': _cheapest_per_mg(h.get('packs', [])),
+                'availability':  h.get('availability', h.get('status')),
+                'ship_days':     h.get('deliveryDays'),
+            }
         except requests.RequestException as exc:
             if attempt == retries - 1:
-                print(f"  [WARN] ENAMINE API ({substance_id}): {exc}")
+                print(f"  [WARN] ENAMINE API ({catalog_id}): {exc}")
             else:
                 time.sleep(1)
-    return out
+    return None
+
+
+def lookup_enamine(substance_id: str) -> dict:
+    """
+    Look up ENAMINE pricing for a compound.
+
+    Detects ID format automatically:
+      - Single catalog ID (e.g. Z12345678, EN300-202371):
+        Returns enamine_price_usd_mg / enamine_availability / enamine_ship_days.
+      - Combinatorial ID (e.g. BBV-123::BBV-456_EBC-03178):
+        Splits into BB1 and BB2, queries each separately.
+        Returns bb1_id / bb1_price_usd_mg / bb1_availability / bb1_ship_days
+               + bb2_id / bb2_price_usd_mg / bb2_availability / bb2_ship_days.
+    Both output shapes include NaN placeholders for the other format's columns
+    so the DataFrame schema stays consistent within a run.
+    """
+    if _is_combinatorial(substance_id):
+        bb1_id, bb2_id = _parse_bb_ids(substance_id)
+        out = {**_ENAMINE_EMPTY_SINGLE, **_ENAMINE_EMPTY_BB}
+        out['bb1_id'] = bb1_id
+        out['bb2_id'] = bb2_id
+        time.sleep(_THROTTLE_S)
+        r1 = _query_one(bb1_id)
+        if r1:
+            out['bb1_price_usd_mg']  = r1['price_usd_mg']
+            out['bb1_availability']  = r1['availability']
+            out['bb1_ship_days']     = r1['ship_days']
+        time.sleep(_THROTTLE_S)
+        r2 = _query_one(bb2_id)
+        if r2:
+            out['bb2_price_usd_mg']  = r2['price_usd_mg']
+            out['bb2_availability']  = r2['availability']
+            out['bb2_ship_days']     = r2['ship_days']
+        return out
+    else:
+        out = {**_ENAMINE_EMPTY_SINGLE, **_ENAMINE_EMPTY_BB}
+        time.sleep(_THROTTLE_S)
+        r = _query_one(substance_id)
+        if r:
+            out['enamine_price_usd_mg'] = r['price_usd_mg']
+            out['enamine_availability'] = r['availability']
+            out['enamine_ship_days']    = r['ship_days']
+        return out
 
 # ── Excel output ───────────────────────────────────────────────────────────────
 _COL_ORDER = [
@@ -382,6 +460,8 @@ _COL_ORDER = [
     'medchem_pass',
     'nibr_pass', 'nibr_severity', 'nibr_covalent_motif', 'nibr_reasons',
     'enamine_price_usd_mg', 'enamine_availability', 'enamine_ship_days',
+    'bb1_id', 'bb1_price_usd_mg', 'bb1_availability', 'bb1_ship_days',
+    'bb2_id', 'bb2_price_usd_mg', 'bb2_availability', 'bb2_ship_days',
 ]
 _COL_LABELS = {
     'substance_id':          'Catalog ID',
@@ -412,6 +492,14 @@ _COL_LABELS = {
     'enamine_price_usd_mg':  'Price\n(USD/mg)',
     'enamine_availability':  'Availability',
     'enamine_ship_days':     'Ship Days',
+    'bb1_id':                'BB1 Catalog ID',
+    'bb1_price_usd_mg':      'BB1 Price\n(USD/mg)',
+    'bb1_availability':      'BB1 Availability',
+    'bb1_ship_days':         'BB1 Ship Days',
+    'bb2_id':                'BB2 Catalog ID',
+    'bb2_price_usd_mg':      'BB2 Price\n(USD/mg)',
+    'bb2_availability':      'BB2 Availability',
+    'bb2_ship_days':         'BB2 Ship Days',
 }
 _COL_WIDTHS = {
     'substance_id': 18, 'smiles': 44,
@@ -424,6 +512,8 @@ _COL_WIDTHS = {
     'medchem_pass': 10,
     'nibr_pass': 9, 'nibr_severity': 11, 'nibr_covalent_motif': 13, 'nibr_reasons': 34,
     'enamine_price_usd_mg': 13, 'enamine_availability': 16, 'enamine_ship_days': 11,
+    'bb1_id': 16, 'bb1_price_usd_mg': 13, 'bb1_availability': 16, 'bb1_ship_days': 11,
+    'bb2_id': 16, 'bb2_price_usd_mg': 13, 'bb2_availability': 16, 'bb2_ship_days': 11,
 }
 
 
@@ -667,15 +757,21 @@ def main():
 
     # ── ENAMINE pricing ───────────────────────────────────────────────────────
     if args.enamine:
-        est_min = top_n * (_THROTTLE_S + 0.1) / 60
-        print(f"\nQuerying ENAMINE API for {top_n} compounds (~{est_min:.1f} min) ...")
+        # Combinatorial IDs (BB1::BB2_EBC-XXXXX) need 2 API calls each
+        first_id = str(df[args.id_col].iloc[0])
+        is_comb  = _is_combinatorial(first_id)
+        calls_per = 2 if is_comb else 1
+        est_min = top_n * calls_per * (_THROTTLE_S + 0.1) / 60
+        fmt = "combinatorial BB1::BB2" if is_comb else "single catalog ID"
+        print(f"\nQuerying ENAMINE API for {top_n} compounds ({fmt}, ~{est_min:.1f} min) ...")
         enamine_rows = []
         for idx, (_, row) in enumerate(df.iterrows()):
             enamine_rows.append(lookup_enamine(str(row[args.id_col])))
-            time.sleep(_THROTTLE_S)
             if (idx + 1) % 50 == 0:
                 print(f"  {idx+1}/{top_n}")
         df = pd.concat([df, pd.DataFrame(enamine_rows, index=df.index)], axis=1)
+        # Drop all-NaN columns (single cols when combinatorial, or BB cols when single)
+        df = df.dropna(axis=1, how='all')
 
     # ── Summary ───────────────────────────────────────────────────────────────
     print("\n── Property summary ──────────────────────────────────")
@@ -711,9 +807,20 @@ def main():
         print(f"  NIBR pass      : {n_nibr}/{top_n}  ({100*n_nibr/top_n:.1f}%)")
         print(f"  NIBR SEVERE    : {n_sev}/{top_n}")
         print(f"  Covalent motifs: {n_cov}/{top_n}  (non-zero = warhead detected by NIBR)")
-    if args.enamine and 'enamine_price_usd_mg' in df.columns:
-        found = df['enamine_price_usd_mg'].notna().sum()
-        print(f"  ENAMINE found  : {found}/{top_n}")
+    if args.enamine:
+        if 'enamine_price_usd_mg' in df.columns:
+            found = df['enamine_price_usd_mg'].notna().sum()
+            print(f"  ENAMINE found  : {found}/{top_n}")
+        if 'bb1_availability' in df.columns:
+            bb1_stock = (df['bb1_availability'].str.lower().str.contains('stock', na=False)).sum()
+            bb2_stock = (df['bb2_availability'].str.lower().str.contains('stock', na=False)).sum()
+            both_stock = (
+                df['bb1_availability'].str.lower().str.contains('stock', na=False) &
+                df['bb2_availability'].str.lower().str.contains('stock', na=False)
+            ).sum()
+            print(f"  BB1 in stock   : {bb1_stock}/{top_n}")
+            print(f"  BB2 in stock   : {bb2_stock}/{top_n}")
+            print(f"  Both BBs stock : {both_stock}/{top_n}  ← fast-procurement candidates")
 
     # ── Write outputs ─────────────────────────────────────────────────────────
     print(f"\nWriting outputs ...")
