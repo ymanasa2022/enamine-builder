@@ -9,28 +9,49 @@ queries ENAMINE for pricing.
 Workflow
 --------
   Input CSV (docking predictions)
-      ↓  sort by docking score, keep top-N
+      ↓  sort by docking score, keep top-N         (--top-n, default 200)
   Top-N hits
       ↓  SA Score · QED · Lipinski Ro5 · RotB · TPSA
+      ↓  PAINS filter · Brenk structural alerts
+      ↓  Fsp3 · ring counts · stereocenters
   Scored hits
       ↓  (--enamine) ENAMINE Store REST API  → price / availability
-  Excel workbook  (3 sheets: All Top-N, Ro5 Pass, Best Tractable)
+  Excel workbook  (4 sheets: All Top-N, Ro5 Pass, MedChem Pass, Best Tractable)
   + flat CSV alongside the .xlsx
 
 Computed columns
 ----------------
-  sa_score        Ertl & Schuffenhauer 2009 (1–10, lower = easier)
-  qed             Bickerton et al. 2012 (0–1, higher = more drug-like)
-  mw              Exact molecular weight (Da)
-  logp            Wildman–Crippen LogP
-  hbd / hba       H-bond donors / acceptors
-  rotb            Rotatable bonds
-  tpsa            Topological polar surface area (Ų)
-  ro5_pass        True if 0 Lipinski violations (MW≤500, LogP≤5, HBD≤5, HBA≤10)
-  ro5_violations  Count of violated rules (0–4)
-  enamine_price_usd_mg   Cheapest price per mg in USD  (--enamine only)
-  enamine_availability   Catalogue availability string (--enamine only)
-  enamine_ship_days      Estimated shipping days       (--enamine only)
+  Physicochemical
+    sa_score        Ertl & Schuffenhauer 2009 (1–10, lower = easier to synthesize)
+    qed             Bickerton et al. 2012 (0–1, higher = more drug-like)
+    mw              Exact molecular weight (Da)
+    logp            Wildman–Crippen LogP
+    hbd / hba       H-bond donors / acceptors
+    rotb            Rotatable bonds
+    tpsa            Topological polar surface area (Ų)
+    fsp3            Fraction sp3 carbons (>0.4 favours 3D character)
+    num_rings       Total ring count
+    num_arom_rings  Aromatic ring count
+    num_stereo      Defined stereocenters
+
+  Lipinski
+    ro5_pass        True if 0 violations (MW≤500, LogP≤5, HBD≤5, HBA≤10)
+    ro5_violations  Count of violated rules (0–4)
+
+  Med chem filters
+    pains_alert     True if compound matches a PAINS pattern
+    pains_desc      Which PAINS rule(s) matched
+    brenk_alert     True if compound matches a Brenk structural alert
+    brenk_desc      Which Brenk rule(s) matched
+                    NOTE for covalent campaigns: Brenk flags electrophilic warheads
+                    (Michael acceptors, epoxides) which are DESIRED here — inspect
+                    brenk_desc and discount alerts on the warhead itself.
+    medchem_pass    True if no PAINS and no Brenk alerts (conservative composite)
+
+  ENAMINE (--enamine flag)
+    enamine_price_usd_mg   Cheapest price per mg in USD
+    enamine_availability   Catalogue availability string
+    enamine_ship_days      Estimated shipping days
 
 Usage
 -----
@@ -71,8 +92,9 @@ import pandas as pd
 
 # ── RDKit ──────────────────────────────────────────────────────────────────────
 try:
-    from rdkit import Chem
+    from rdkit import Chem, RDConfig
     from rdkit.Chem import Descriptors, QED, rdMolDescriptors
+    from rdkit.Chem import FilterCatalog
 except ImportError:
     sys.exit(
         "[ERROR] RDKit not found.  Activate the conda environment:\n"
@@ -84,16 +106,13 @@ except ImportError:
 def _load_sascorer():
     """Try three common install locations for the RDKit SA Score contrib module."""
     for attempt in [
-        # 1. standard rdkit package (rdkit ≥ 2022.09 ships Contrib)
         lambda: __import__('rdkit.Contrib.SA_Score.sascorer', fromlist=['sascorer']),
-        # 2. RDConfig path (older conda rdkit)
         lambda: (
             sys.path.append(
-                os.path.join(__import__('rdkit').RDConfig.RDContribDir, 'SA_Score')
+                os.path.join(RDConfig.RDContribDir, 'SA_Score')
             ),
             __import__('sascorer'),
         )[1],
-        # 3. sascorer installed as standalone pip package
         lambda: __import__('sascorer'),
     ]:
         try:
@@ -108,6 +127,29 @@ if _sascorer is None:
         "[WARN] SA Score module not found — sa_score column will be NaN.\n"
         "       Fix: conda install -c conda-forge rdkit  (ships Contrib/SA_Score)"
     )
+
+# ── Med chem filter catalogs ──────────────────────────────────────────────────
+def _build_catalogs():
+    FC = FilterCatalog.FilterCatalogParams.FilterCatalogs
+    pp = FilterCatalog.FilterCatalogParams()
+    pp.AddCatalog(FC.PAINS_A)
+    pp.AddCatalog(FC.PAINS_B)
+    pp.AddCatalog(FC.PAINS_C)
+    fc_pains = FilterCatalog.FilterCatalog(pp)
+
+    bp = FilterCatalog.FilterCatalogParams()
+    bp.AddCatalog(FC.BRENK)
+    fc_brenk = FilterCatalog.FilterCatalog(bp)
+
+    return fc_pains, fc_brenk
+
+_fc_pains, _fc_brenk = _build_catalogs()
+
+
+def _catalog_descriptions(fc, mol) -> str:
+    """Return semicolon-joined descriptions of all matching rules."""
+    matches = fc.GetMatches(mol)
+    return '; '.join(m.GetDescription() for m in matches) if matches else ''
 
 # ── Auto-detect docking score column ──────────────────────────────────────────
 _SCORE_KEYWORDS = ['score', 'docking', 'affinity', 'delta_g', 'boltz', 'glide', 'vina']
@@ -128,7 +170,12 @@ _EMPTY = dict(
     mw=float('nan'), logp=float('nan'),
     hbd=float('nan'), hba=float('nan'),
     rotb=float('nan'), tpsa=float('nan'),
+    fsp3=float('nan'), num_rings=float('nan'),
+    num_arom_rings=float('nan'), num_stereo=float('nan'),
     ro5_pass=None, ro5_violations=float('nan'),
+    pains_alert=None, pains_desc='',
+    brenk_alert=None, brenk_desc='',
+    medchem_pass=None,
     mol_ok=False,
 )
 
@@ -137,26 +184,40 @@ def calc_props(smiles: str) -> dict:
     if mol is None:
         return _EMPTY.copy()
 
+    # Physicochemical
     mw   = Descriptors.ExactMolWt(mol)
     logp = Descriptors.MolLogP(mol)
     hbd  = rdMolDescriptors.CalcNumHBD(mol)
     hba  = rdMolDescriptors.CalcNumHBA(mol)
     rotb = rdMolDescriptors.CalcNumRotatableBonds(mol)
     tpsa = rdMolDescriptors.CalcTPSA(mol)
+    fsp3 = rdMolDescriptors.CalcFractionCSP3(mol)
+    nrings     = rdMolDescriptors.CalcNumRings(mol)
+    narom      = rdMolDescriptors.CalcNumAromaticRings(mol)
+    nstereo    = len(Chem.FindMolChiralCenters(mol, includeUnassigned=True))
     viols = int(mw > 500) + int(logp > 5) + int(hbd > 5) + int(hba > 10)
 
+    # QED
     qed_val = float('nan')
     try:
         qed_val = QED.qed(mol)
     except Exception:
         pass
 
+    # SA Score
     sa_val = float('nan')
     if _sascorer:
         try:
             sa_val = _sascorer.calculateScore(mol)
         except Exception:
             pass
+
+    # Med chem filters
+    pains_desc = _catalog_descriptions(_fc_pains, mol)
+    brenk_desc = _catalog_descriptions(_fc_brenk, mol)
+    pains_alert = bool(pains_desc)
+    brenk_alert = bool(brenk_desc)
+    medchem_pass = not pains_alert and not brenk_alert
 
     return dict(
         sa_score=round(sa_val, 3),
@@ -165,23 +226,29 @@ def calc_props(smiles: str) -> dict:
         logp=round(logp, 3),
         hbd=int(hbd), hba=int(hba),
         rotb=int(rotb), tpsa=round(tpsa, 2),
+        fsp3=round(fsp3, 3),
+        num_rings=int(nrings),
+        num_arom_rings=int(narom),
+        num_stereo=int(nstereo),
         ro5_pass=(viols == 0),
         ro5_violations=viols,
+        pains_alert=pains_alert, pains_desc=pains_desc,
+        brenk_alert=brenk_alert, brenk_desc=brenk_desc,
+        medchem_pass=medchem_pass,
         mol_ok=True,
     )
 
 # ── ENAMINE REST API ───────────────────────────────────────────────────────────
-# Official ENAMINE Store API v1  (substance IDs: VMCC-XXXXXXX format)
 _ENAMINE_URL = "https://enaminestore.com/api/v1/catalogue"
 _ENAMINE_HDR = {"Accept": "application/json"}
-_THROTTLE_S  = 0.3   # polite rate limit — ~200 req/min
+_THROTTLE_S  = 0.3
 
 
 def _cheapest_per_mg(packs: list) -> float | None:
     best = None
     for p in packs:
-        amt  = p.get('amount', 0)   # mg
-        cost = p.get('price',  0)   # USD
+        amt  = p.get('amount', 0)
+        cost = p.get('price',  0)
         if amt and cost:
             ppm = cost / amt
             if best is None or ppm < best:
@@ -190,25 +257,17 @@ def _cheapest_per_mg(packs: list) -> float | None:
 
 
 def lookup_enamine(substance_id: str, retries: int = 3) -> dict:
-    """Query ENAMINE Store for price (USD/mg) and availability."""
     out = {
         'enamine_price_usd_mg': None,
         'enamine_availability': None,
         'enamine_ship_days':    None,
     }
-    params = {
-        'query':    substance_id,
-        'mode':     'exact',
-        'currency': 'USD',
-        'test':     'false',
-    }
+    params = {'query': substance_id, 'mode': 'exact', 'currency': 'USD', 'test': 'false'}
     for attempt in range(retries):
         try:
-            r = requests.get(
-                _ENAMINE_URL, params=params,
-                headers=_ENAMINE_HDR, timeout=12,
-            )
-            if r.status_code == 429:          # rate limited
+            r = requests.get(_ENAMINE_URL, params=params,
+                             headers=_ENAMINE_HDR, timeout=12)
+            if r.status_code == 429:
                 time.sleep(2 ** attempt + 1)
                 continue
             if r.status_code != 200:
@@ -230,13 +289,16 @@ def lookup_enamine(substance_id: str, retries: int = 3) -> dict:
     return out
 
 # ── Excel output ───────────────────────────────────────────────────────────────
-# Fixed column display order; extra columns from input are inserted after 'smiles'
 _COL_ORDER = [
     'substance_id', 'smiles',
-    # ← extras preserved from docking CSV go here (score col, cluster, umap, …)
-    'sa_score', 'qed',
+    # extra columns from input (docking score, cluster, etc.) inserted here
+    'sa_score', 'qed', 'fsp3',
     'mw', 'logp', 'hbd', 'hba', 'rotb', 'tpsa',
+    'num_rings', 'num_arom_rings', 'num_stereo',
     'ro5_pass', 'ro5_violations',
+    'pains_alert', 'pains_desc',
+    'brenk_alert', 'brenk_desc',
+    'medchem_pass',
     'enamine_price_usd_mg', 'enamine_availability', 'enamine_ship_days',
 ]
 _COL_LABELS = {
@@ -244,22 +306,36 @@ _COL_LABELS = {
     'smiles':                'SMILES',
     'sa_score':              'SA Score\n(1–10)',
     'qed':                   'QED\n(0–1)',
+    'fsp3':                  'Fsp3',
     'mw':                    'MW (Da)',
     'logp':                  'LogP',
     'hbd':                   'HBD',
     'hba':                   'HBA',
     'rotb':                  'Rot. Bonds',
     'tpsa':                  'TPSA (Ų)',
+    'num_rings':             'Rings',
+    'num_arom_rings':        'Arom.\nRings',
+    'num_stereo':            'Stereo\nCenters',
     'ro5_pass':              'Ro5 Pass',
     'ro5_violations':        'Ro5\nViolations',
+    'pains_alert':           'PAINS\nAlert',
+    'pains_desc':            'PAINS Description',
+    'brenk_alert':           'Brenk\nAlert',
+    'brenk_desc':            'Brenk Description\n(⚠ warheads expected for covalent)',
+    'medchem_pass':          'MedChem\nPass',
     'enamine_price_usd_mg':  'Price\n(USD/mg)',
     'enamine_availability':  'Availability',
     'enamine_ship_days':     'Ship Days',
 }
 _COL_WIDTHS = {
-    'substance_id': 18, 'smiles': 44, 'sa_score': 10, 'qed': 8,
+    'substance_id': 18, 'smiles': 44,
+    'sa_score': 10, 'qed': 8, 'fsp3': 7,
     'mw': 9, 'logp': 8, 'hbd': 7, 'hba': 7, 'rotb': 10, 'tpsa': 10,
+    'num_rings': 7, 'num_arom_rings': 8, 'num_stereo': 9,
     'ro5_pass': 9, 'ro5_violations': 10,
+    'pains_alert': 9, 'pains_desc': 28,
+    'brenk_alert': 9, 'brenk_desc': 32,
+    'medchem_pass': 10,
     'enamine_price_usd_mg': 13, 'enamine_availability': 16, 'enamine_ship_days': 11,
 }
 
@@ -293,8 +369,8 @@ def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool):
     base_fill = PatternFill('solid', fgColor='FFFFFF')
     yes_fill  = PatternFill('solid', fgColor='C6EFCE')
     no_fill   = PatternFill('solid', fgColor='FFC7CE')
+    warn_fill = PatternFill('solid', fgColor='FFEB9C')
 
-    # Header row
     for ci, col in enumerate(cols, 1):
         c = ws.cell(row=1, column=ci,
                     value=_COL_LABELS.get(col, col.replace('_', '\n')))
@@ -303,9 +379,8 @@ def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool):
         c.border = bdr
         c.alignment = Alignment(horizontal='center', vertical='center',
                                 wrap_text=True)
-    ws.row_dimensions[1].height = 36
+    ws.row_dimensions[1].height = 42
 
-    # Data rows
     for ri, (_, row) in enumerate(df[cols].iterrows(), 2):
         bg = alt_fill if ri % 2 == 0 else base_fill
         for ci, col in enumerate(cols, 1):
@@ -314,33 +389,42 @@ def _write_sheet(ws, df: pd.DataFrame, include_enamine: bool):
                 val = val.item()
             c = ws.cell(row=ri, column=ci, value=val)
             c.border = bdr
-            if col == 'ro5_pass':
+
+            if col in ('ro5_pass', 'medchem_pass'):
                 c.fill = yes_fill if val else no_fill
                 c.alignment = Alignment(horizontal='center')
+            elif col in ('pains_alert', 'brenk_alert'):
+                c.fill = warn_fill if val else bg
+                c.alignment = Alignment(horizontal='center')
+            elif col in ('pains_desc', 'brenk_desc'):
+                c.font = Font(size=8, color='8B0000' if val else '666666')
+                c.alignment = Alignment(horizontal='left', wrap_text=True)
+                c.fill = bg
             elif col == 'smiles':
                 c.font = Font(name='Courier New', size=8)
                 c.alignment = Alignment(horizontal='left')
-            elif col in ('sa_score', 'qed', 'mw', 'logp', 'hbd', 'hba',
-                          'rotb', 'tpsa', 'ro5_violations',
-                          'enamine_price_usd_mg', 'enamine_ship_days'):
                 c.fill = bg
+            elif col in ('sa_score', 'qed', 'fsp3', 'mw', 'logp', 'hbd', 'hba',
+                          'rotb', 'tpsa', 'num_rings', 'num_arom_rings',
+                          'num_stereo', 'ro5_violations',
+                          'enamine_price_usd_mg', 'enamine_ship_days'):
                 c.alignment = Alignment(horizontal='right')
+                c.fill = bg
             else:
                 c.fill = bg
                 c.alignment = Alignment(horizontal='center')
 
-    # Column widths
     for ci, col in enumerate(cols, 1):
         ws.column_dimensions[
             openpyxl.utils.get_column_letter(ci)
         ].width = _COL_WIDTHS.get(col, 14)
 
-    # Colour scales on key numeric columns
     n = len(df)
     if n > 1:
         for col, start_c, end_c in [
-            ('sa_score', '63BE7B', 'F8696B'),   # green=low (easy) → red=high (hard)
+            ('sa_score', '63BE7B', 'F8696B'),   # green=low (easy) → red=high
             ('qed',      'F8696B', '63BE7B'),   # red=low → green=high (drug-like)
+            ('fsp3',     'F8696B', '63BE7B'),   # red=low → green=high (3D char)
         ]:
             if col in cols:
                 letter = openpyxl.utils.get_column_letter(cols.index(col) + 1)
@@ -360,21 +444,30 @@ def write_excel(df: pd.DataFrame, out_path: str,
     import openpyxl
     wb = openpyxl.Workbook()
 
-    # Sheet 1 — All top-N hits (already sorted by score)
+    # Sheet 1: All top-N (sorted by docking score)
     ws1 = wb.active
     ws1.title = f'Top {top_n} Hits'
     _write_sheet(ws1, df, include_enamine)
 
-    # Sheet 2 — Ro5-compliant subset
+    # Sheet 2: Ro5-compliant subset
     if 'ro5_pass' in df.columns:
         ws2 = wb.create_sheet('Ro5 Pass')
         _write_sheet(ws2, df[df['ro5_pass'] == True], include_enamine)
 
-    # Sheet 3 — Most synthetically tractable top-50 (SA ≤ 4)
+    # Sheet 3: MedChem pass (no PAINS, no Brenk)
+    if 'medchem_pass' in df.columns:
+        ws3 = wb.create_sheet('MedChem Pass')
+        mc_df = df[df['medchem_pass'] == True]
+        _write_sheet(ws3, mc_df, include_enamine)
+
+    # Sheet 4: Most synthetically tractable top-50 (SA ≤ 4, MedChem pass)
     if 'sa_score' in df.columns:
-        tractable = df[df['sa_score'] <= 4].head(50)
-        ws3 = wb.create_sheet('Best Tractable (SA≤4)')
-        _write_sheet(ws3, tractable, include_enamine)
+        tractable = df[
+            (df['sa_score'] <= 4) &
+            (df.get('medchem_pass', pd.Series([True] * len(df), index=df.index)) == True)
+        ].head(50)
+        ws4 = wb.create_sheet('Best Tractable (SA≤4)')
+        _write_sheet(ws4, tractable, include_enamine)
 
     wb.save(out_path)
     print(f"  Excel → {out_path}")
@@ -407,36 +500,32 @@ def main():
     # ── Load ──────────────────────────────────────────────────────────────────
     df = pd.read_csv(args.input)
 
-    # Tolerate common column-name variants
     rename = {}
     if args.smiles_col not in df.columns and 'SMILES' in df.columns:
-        rename['SMILES'] = 'smiles'
-        args.smiles_col = 'smiles'
+        rename['SMILES'] = 'smiles';  args.smiles_col = 'smiles'
     if args.id_col not in df.columns and 'Substance ID' in df.columns:
-        rename['Substance ID'] = 'substance_id'
-        args.id_col = 'substance_id'
+        rename['Substance ID'] = 'substance_id';  args.id_col = 'substance_id'
     if rename:
         df = df.rename(columns=rename)
 
     print(f"Loaded {len(df):,} compounds  ←  {args.input}")
 
-    # ── Detect & sort by docking score ───────────────────────────────────────
+    # ── Sort by docking score, select top-N ───────────────────────────────────
     score_col = _find_score_col(df, args.score_col)
     if score_col:
         df = df.sort_values(score_col, ascending=True)
         print(f"Sorted by '{score_col}' (ascending — most negative first)")
     else:
         print("[WARN] No docking-score column detected.  "
-              "Specify one with --score-col.  Order is preserved as-is.")
+              "Specify one with --score-col.  Order preserved as-is.")
 
-    # ── Select top-N ─────────────────────────────────────────────────────────
     n_total = len(df)
     top_n   = min(args.top_n, n_total)
     df = df.head(top_n).reset_index(drop=True)
     print(f"Selected top {top_n} of {n_total:,} compounds")
 
-    # ── Compute properties ────────────────────────────────────────────────────
-    print("Computing SA Score, QED, Lipinski Ro5 ...")
+    # ── Compute properties + med chem filters ─────────────────────────────────
+    print("Computing SA Score, QED, Lipinski Ro5, PAINS, Brenk ...")
     prop_df = pd.DataFrame(
         [calc_props(s) for s in df[args.smiles_col]],
         index=df.index,
@@ -463,24 +552,32 @@ def main():
     print("\n── Property summary ──────────────────────────────────")
     if score_col and score_col in df.columns:
         s = df[score_col].dropna()
-        print(f"  {score_col:<12}  best={s.min():.2f}  "
-              f"worst={s.max():.2f}  mean={s.mean():.2f}")
-    for col, lbl in [('sa_score', 'SA Score'), ('qed', 'QED'),
-                      ('mw', 'MW (Da)'), ('logp', 'LogP')]:
+        print(f"  {score_col:<14}  best={s.min():.2f}  worst={s.max():.2f}  mean={s.mean():.2f}")
+    for col, lbl in [('sa_score','SA Score'), ('qed','QED'),
+                      ('fsp3','Fsp3'), ('mw','MW (Da)'), ('logp','LogP')]:
         s = df[col].dropna()
         if len(s):
-            print(f"  {lbl:<12}  mean={s.mean():.2f}  "
-                  f"min={s.min():.2f}  max={s.max():.2f}  "
-                  f"median={s.median():.2f}")
+            print(f"  {lbl:<14}  mean={s.mean():.2f}  min={s.min():.2f}  max={s.max():.2f}")
+
     if 'ro5_pass' in df.columns:
         n = df['ro5_pass'].sum()
-        print(f"\n  Ro5 pass     : {n}/{top_n}  ({100*n/top_n:.1f}%)")
+        print(f"\n  Ro5 pass       : {n}/{top_n}  ({100*n/top_n:.1f}%)")
     if 'sa_score' in df.columns:
         easy = (df['sa_score'] <= 4).sum()
-        print(f"  SA Score ≤ 4 : {easy}/{top_n}  ({100*easy/top_n:.1f}%)")
+        print(f"  SA Score ≤ 4   : {easy}/{top_n}  ({100*easy/top_n:.1f}%)")
+    if 'pains_alert' in df.columns:
+        p = df['pains_alert'].sum()
+        print(f"  PAINS alerts   : {p}/{top_n}  ({100*p/top_n:.1f}%)")
+    if 'brenk_alert' in df.columns:
+        b = df['brenk_alert'].sum()
+        print(f"  Brenk alerts   : {b}/{top_n}  ({100*b/top_n:.1f}%)  "
+              f"(includes expected warhead alerts for covalent compounds)")
+    if 'medchem_pass' in df.columns:
+        m = df['medchem_pass'].sum()
+        print(f"  MedChem pass   : {m}/{top_n}  ({100*m/top_n:.1f}%)")
     if args.enamine and 'enamine_price_usd_mg' in df.columns:
         found = df['enamine_price_usd_mg'].notna().sum()
-        print(f"  ENAMINE found: {found}/{top_n}")
+        print(f"  ENAMINE found  : {found}/{top_n}")
 
     # ── Write outputs ─────────────────────────────────────────────────────────
     print(f"\nWriting outputs ...")

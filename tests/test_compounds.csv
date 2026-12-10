@@ -1,0 +1,21 @@
+substance_id,smiles,docking_score,cluster_id,notes
+VMCC-0000013,Cc1nc2ccc(Cl)cc2n1CCN1CCOCC1,-10.1,1,drug-like heterocycle (best score)
+VMCC-0000014,Cc1cccc(C(F)(F)F)c1NC(=O)c1cccnc1,-9.8,2,drug-like fluorinated
+VMCC-0000020,C#CC(=O)Nc1ccc(Cl)cc1,-9.6,3,propiolamide covalent warhead (Brenk expected)
+VMCC-0000011,O=C(Nc1ccc(F)cc1)C1CO1,-9.5,4,epoxide covalent warhead (Brenk expected)
+VMCC-0000009,CS(=O)(=O)/C=C/Nc1ccc(Cl)cc1,-9.2,5,vinyl sulfone covalent warhead (Brenk expected)
+VMCC-0000017,Cc1ccc(NC(=O)N2CCOCC2)cc1,-9.3,6,clean drug-like urea
+VMCC-0000010,ClCC(=O)Nc1ccc(F)cc1,-8.8,7,chloroacetamide covalent warhead (Brenk expected)
+VMCC-0000004,Oc1ccc(CC(=O)Nc2ccc(Cl)cc2)cc1O,-8.1,8,catechol-amide PAINS hit (catechol_A)
+VMCC-0000012,N#C/C=C/NC1CCCCC1,-8.3,9,acrylonitrile covalent warhead (Brenk expected)
+VMCC-0000008,CC(=O)/C=C/NC1CCCCC1,-8.5,10,acrylamide covalent warhead (Brenk expected)
+VMCC-0000018,OC(=O)/C=C/c1ccc(F)cc1,-8.0,11,cinnamic acid Michael acceptor (Brenk expected)
+VMCC-0000007,CCCCCCCCC(=O)Oc1ccc(cc1)C(F)(F)F,-7.8,12,high LogP (Ro5 violation)
+VMCC-0000016,SCC(=O)Nc1ccc(Cl)cc1,-7.5,13,thiol Brenk alert
+VMCC-0000002,OC(=O)c1cn(C2CC2)c2cc(N3CCNCC3)c(F)cc2c1=O,-7.2,14,ciprofloxacin (clean)
+VMCC-0000019,NC(=N)NCC(NC(=N)NC)NC(=N)N,-7.0,15,high HBD/HBA Ro5 violator
+VMCC-0000001,CC(C)Cc1ccc(cc1)C(C)C(=O)O,-6.5,16,ibuprofen (clean drug-like)
+VMCC-0000015,O=C(Nc1ccc(F)cc1)[N+](=O)[O-],-6.2,17,nitro Brenk alert
+VMCC-0000003,CC(=O)Oc1ccccc1C(=O)O,-5.1,18,aspirin (Brenk phenol_ester)
+VMCC-0000005,COc1cc(/C=C/C(=O)CC(=O)/C=C/c2ccc(O)c(OC)c2)ccc1O,-9.0,19,curcumin (Brenk Michael acceptor)
+VMCC-0000006,CC[C@@H]1OC(=O)[C@H](C)[C@@H](O[C@@H]2C[C@@](C)(OC)[C@@H](O)[C@H](C)O2)[C@H](C)[C@@H](O[C@@H]2O[C@H](CC)[C@@H](O)[C@](C)(O)C2)[C@@](C)(O)C[C@H]1C,-7.5,20,erythromycin (MW~733 Ro5 violator)
