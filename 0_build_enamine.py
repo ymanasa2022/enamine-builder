@@ -237,11 +237,12 @@ def filter_p3_block(smi):
     # ── Size / flexibility ───────────────────────────────────────────────────
     mw  = Descriptors.MolWt(mol)
     rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
-    rng = mol.GetRingInfo().NumRings()
-    hbd = Descriptors.NumHDonors(mol)
-    # >= 1 HBD beyond the reactive handle (OH, ArNH2, ring-NH, etc.)
-    # min MW 100: avoid tiny fragments that don't fill the pocket; max 400 to reach S3.
-    return hbd >= 1 and 100 <= mw <= 400 and rot <= 7
+    rng  = mol.GetRingInfo().NumRings()
+    hbd  = Descriptors.NumHDonors(mol)
+    logp = Descriptors.MolLogP(mol)
+    # logP <= 3.5: exclude purely greasy hydrocarbon blocks; heteroaromatics /
+    # fluorinated arenes / ether-bearing blocks pass, bare alkyl chains do not.
+    return hbd >= 1 and 100 <= mw <= 400 and rot <= 7 and logp <= 3.5
 
 
 def filter_p2_block(smi):
@@ -262,17 +263,20 @@ def filter_p2_block(smi):
         return False
     if mol.HasSubstructMatch(_PAT_EPOXIDE_BB):
         return False
-    # HBD >= 1; min MW 100 to avoid tiny fragments; max 400 to fill S2 pocket.
-    return hbd >= 1 and 100 <= mw <= 400 and rot <= 7
+    logp = Descriptors.MolLogP(mol)
+    # logP <= 3.5: same anti-grease guard as P3.
+    return hbd >= 1 and 100 <= mw <= 400 and rot <= 7 and logp <= 3.5
 
 
 def filter_p1_block(smi):
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
         return False
-    mw  = Descriptors.MolWt(mol)
-    rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
-    return 60 <= mw <= 250 and rot <= 5
+    mw   = Descriptors.MolWt(mol)
+    rot  = rdMolDescriptors.CalcNumRotatableBonds(mol)
+    logp = Descriptors.MolLogP(mol)
+    # logP <= 3.5: morpholine-type P1 blocks pass; bare cyclohexyl analogs do not.
+    return 60 <= mw <= 250 and rot <= 5 and logp <= 3.5
 
 
 def filter_post_p23(smi):
@@ -284,10 +288,13 @@ def filter_post_p23(smi):
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
         return False
-    mw  = Descriptors.MolWt(mol)
-    rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
+    mw   = Descriptors.MolWt(mol)
+    rot  = rdMolDescriptors.CalcNumRotatableBonds(mol)
+    logp = Descriptors.MolLogP(mol)
     # Assembled arm budget bumped to 500 Da so larger blocks can combine.
-    return mw <= 500 and rot <= 8
+    # logP <= 5.0 for assembled arm: relaxed slightly since polar P3a diamine
+    # + modestly lipophilic P3b can still give a balanced overall profile.
+    return mw <= 500 and rot <= 8 and logp <= 5.0
 
 
 def print_filter_summary(label, before, after):
