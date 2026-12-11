@@ -725,6 +725,8 @@ def main():
                     help='Docking score column name (auto-detected if omitted)')
     ap.add_argument('--smiles-col', default='smiles',
                     help='SMILES column name (default: smiles)')
+    ap.add_argument('--smiles-file', default=None,
+                    help='CSV with substance_id+smiles columns to join when main CSV lacks SMILES')
     ap.add_argument('--id-col',     default='substance_id',
                     help='Catalogue ID column name (default: substance_id)')
     args = ap.parse_args()
@@ -741,6 +743,31 @@ def main():
         rename['Substance ID'] = 'substance_id';  args.id_col = 'substance_id'
     if rename:
         df = df.rename(columns=rename)
+
+    # ── Optional SMILES join ──────────────────────────────────────────────────
+    if args.smiles_col not in df.columns and args.smiles_file:
+        smi_df = pd.read_csv(args.smiles_file)
+        # normalise column names (accept 'SMILES', 'smiles', etc.)
+        smi_rename = {}
+        if 'SMILES' in smi_df.columns and 'smiles' not in smi_df.columns:
+            smi_rename['SMILES'] = 'smiles'
+        if 'Substance ID' in smi_df.columns and 'substance_id' not in smi_df.columns:
+            smi_rename['Substance ID'] = 'substance_id'
+        if smi_rename:
+            smi_df = smi_df.rename(columns=smi_rename)
+        df = df.merge(
+            smi_df[['substance_id', 'smiles']].drop_duplicates('substance_id'),
+            on='substance_id', how='left',
+        )
+        n_missing = df['smiles'].isna().sum()
+        print(f"Joined SMILES from {args.smiles_file}  "
+              f"({len(df)-n_missing:,} matched, {n_missing:,} unmatched)")
+        args.smiles_col = 'smiles'
+    elif args.smiles_col not in df.columns:
+        ap.error(
+            f"No SMILES column '{args.smiles_col}' found in input.  "
+            "Pass --smiles-file <csv> (substance_id + smiles) to join structures in."
+        )
 
     print(f"Loaded {len(df):,} compounds  ←  {args.input}")
 
