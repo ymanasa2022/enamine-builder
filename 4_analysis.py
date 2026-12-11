@@ -721,8 +721,6 @@ def main():
                          'adds nibr_pass, nibr_severity, nibr_covalent_motif, nibr_reasons columns. '
                          'nibr_covalent_motif counts warhead motifs — non-zero is EXPECTED '
                          'and DESIRED for a covalent campaign.')
-    ap.add_argument('--score-col',  default=None,
-                    help='Docking score column name (auto-detected if omitted)')
     ap.add_argument('--smiles-col', default='smiles',
                     help='SMILES column name (default: smiles)')
     ap.add_argument('--smiles-file', default=None,
@@ -772,13 +770,14 @@ def main():
     print(f"Loaded {len(df):,} compounds  ←  {args.input}")
 
     # ── Sort by docking score, select top-N ───────────────────────────────────
-    score_col = _find_score_col(df, args.score_col)
-    if score_col:
-        df = df.sort_values(score_col, ascending=True)
-        print(f"Sorted by '{score_col}' (ascending — most negative first)")
-    else:
-        print("[WARN] No docking-score column detected.  "
-              "Specify one with --score-col.  Order preserved as-is.")
+    score_col = 'pred_log10ic50'
+    if score_col not in df.columns:
+        ap.error(
+            f"Expected score column '{score_col}' not found in input.  "
+            f"Available columns: {list(df.columns)}"
+        )
+    df = df.sort_values(score_col, ascending=True)
+    print(f"Sorted by '{score_col}' (ascending — most negative first)")
 
     n_total = len(df)
     top_n   = min(args.top_n, n_total)
@@ -877,10 +876,8 @@ def main():
 
     # ── Write outputs ─────────────────────────────────────────────────────────
     print(f"\nWriting outputs ...")
-    write_excel(df, args.output, include_enamine=args.enamine,
-                top_n=top_n, include_nibr=args.nibr)
-
-    csv_out = args.output.replace('.xlsx', '.csv')
+    import pathlib
+    csv_out = str(pathlib.Path(args.output).with_suffix('')) + '.csv'
     df.drop(columns=['mol_ok'], errors='ignore').to_csv(csv_out, index=False)
     print(f"  CSV   → {csv_out}")
     print(f"\nDone.")
