@@ -240,19 +240,16 @@ def filter_p3_block(smi):
     rng = mol.GetRingInfo().NumRings()
     hbd = Descriptors.NumHDonors(mol)
     # >= 1 HBD beyond the reactive handle (OH, ArNH2, ring-NH, etc.)
-    return (mw > 100 or rng >= 1) and mw <= 200 and rot <= 3 and hbd >= 1
+    # No ring requirement -- simple linear fragments are valid P3 blocks.
+    return hbd >= 1 and mw <= 300 and rot <= 5
 
 
 def filter_p2_block(smi):
     """P2 / yellow block filter (primary and secondary amines).
 
-    Requires HBD >= 2:
-      - 1 HBD is the reactive NH2 that gets consumed by reductive amination.
-      - 1 HBD must persist in the final molecule (piperidine-NH, OH, etc.)
-        so the yellow arm can donate hydrogen bonds in the TgCPL active site.
-    Rationale: Cpd18 (best lead, 207 nM, piperidinylethyl arm, HBD=2) beats
-    Cpd12 (diethylaminoethyl arm, HBD=1 consumed) precisely because the
-    piperidinyl-NH persists and contacts the acidic S2 residues (Glu75/Asp218).
+    Requires HBD >= 1 (the amine N-H persists as a secondary amine after SNAr,
+    so simple aliphatic amines like propylamine are valid).  No ring bias.
+    Excludes nitrile- and epoxide-bearing blocks (competing electrophiles).
     """
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
@@ -260,8 +257,14 @@ def filter_p2_block(smi):
     mw  = Descriptors.MolWt(mol)
     hbd = Descriptors.NumHDonors(mol)
     rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
-    # >= 2: one for the amine handle consumed in synthesis + one that persists
-    return hbd >= 2 and mw <= 200 and rot <= 3
+    # Exclude nitrile/epoxide-bearing blocks.
+    if mol.HasSubstructMatch(_PAT_NITRILE_BB):
+        return False
+    if mol.HasSubstructMatch(_PAT_EPOXIDE_BB):
+        return False
+    # HBD >= 1: the amine N-H persists as secondary amine N-H after SNAr.
+    # Simple linear amines are valid -- no ring bias.
+    return hbd >= 1 and mw <= 300 and rot <= 5
 
 
 def filter_p1_block(smi):
