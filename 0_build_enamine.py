@@ -240,8 +240,8 @@ def filter_p3_block(smi):
     rng = mol.GetRingInfo().NumRings()
     hbd = Descriptors.NumHDonors(mol)
     # >= 1 HBD beyond the reactive handle (OH, ArNH2, ring-NH, etc.)
-    # No ring requirement -- simple linear fragments are valid P3 blocks.
-    return hbd >= 1 and mw <= 300 and rot <= 5
+    # min MW 100: avoid tiny fragments that don't fill the pocket; max 400 to reach S3.
+    return hbd >= 1 and 100 <= mw <= 400 and rot <= 7
 
 
 def filter_p2_block(smi):
@@ -262,9 +262,8 @@ def filter_p2_block(smi):
         return False
     if mol.HasSubstructMatch(_PAT_EPOXIDE_BB):
         return False
-    # HBD >= 1: the amine N-H persists as secondary amine N-H after SNAr.
-    # Simple linear amines are valid -- no ring bias.
-    return hbd >= 1 and mw <= 300 and rot <= 5
+    # HBD >= 1; min MW 100 to avoid tiny fragments; max 400 to fill S2 pocket.
+    return hbd >= 1 and 100 <= mw <= 400 and rot <= 7
 
 
 def filter_p1_block(smi):
@@ -273,7 +272,7 @@ def filter_p1_block(smi):
         return False
     mw  = Descriptors.MolWt(mol)
     rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
-    return mw <= 150 and rot <= 3
+    return 60 <= mw <= 250 and rot <= 5
 
 
 def filter_post_p23(smi):
@@ -287,7 +286,8 @@ def filter_post_p23(smi):
         return False
     mw  = Descriptors.MolWt(mol)
     rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
-    return mw <= 300 and rot <= 5
+    # Assembled arm budget bumped to 500 Da so larger blocks can combine.
+    return mw <= 500 and rot <= 8
 
 
 def print_filter_summary(label, before, after):
