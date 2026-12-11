@@ -124,6 +124,10 @@ _PAT_SEC_AMINE  = Chem.MolFromSmarts('[C][NH][C]')
 _PAT_NITRILE    = Chem.MolFromSmarts('[C]#[N]')
 _PAT_IMINE      = Chem.MolFromSmarts('[C]=[NH]')
 _PAT_HALIDE     = Chem.MolFromSmarts('[C][F,Cl,Br,I]')
+# Competing covalent electrophile patterns — excluded from P3/halide blocks
+# so the triazine nitrile remains the sole warhead in the final molecule.
+_PAT_NITRILE_BB = Chem.MolFromSmarts('[C]#[N]')           # extra CN warhead
+_PAT_EPOXIDE_BB = Chem.MolFromSmarts('[C]1[O][C]1')       # epoxide (Cys-reactive)
 
 CORE_DICHLORO = 'N#CC1=NC(Cl)=NC(Cl)=N1'
 
@@ -213,24 +217,51 @@ def log_pool(pool_dict, label, out_dir):
 # ── Block-level filters ──────────────────────────────────────────────────────
 
 def filter_p3_block(smi):
+    """P3 / green block filter (aldehydes, halides).
+
+    Two new constraints vs. original:
+    1. Exclude nitrile-containing blocks — they would add a second CN group to
+       the final molecule, causing covalent-docking software to mis-assign the
+       warhead to the building block rather than the triazine-CN core.
+    2. Require >= 1 HBD beyond the aldehyde/halide handle (OH, ArNH2, ArNH …)
+       so the green arm can make hydrogen bonds in the TgCPL active site.
+    """
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
         return False
+    # ── Competing covalent electrophile exclusions ──────────────────────────
+    if mol.HasSubstructMatch(_PAT_NITRILE_BB):   # extra CN → warhead mis-assign
+        return False
+    if mol.HasSubstructMatch(_PAT_EPOXIDE_BB):   # epoxide reacts with Cys SH
+        return False
+    # ── Size / flexibility ───────────────────────────────────────────────────
     mw  = Descriptors.MolWt(mol)
     rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
     rng = mol.GetRingInfo().NumRings()
-    return (mw > 100 or rng >= 1) and mw <= 200 and rot <= 3
+    hbd = Descriptors.NumHDonors(mol)
+    # >= 1 HBD beyond the reactive handle (OH, ArNH2, ring-NH, etc.)
+    return (mw > 100 or rng >= 1) and mw <= 200 and rot <= 3 and hbd >= 1
 
 
 def filter_p2_block(smi):
+    """P2 / yellow block filter (primary and secondary amines).
+
+    Requires HBD >= 2:
+      - 1 HBD is the reactive NH2 that gets consumed by reductive amination.
+      - 1 HBD must persist in the final molecule (piperidine-NH, OH, etc.)
+        so the yellow arm can donate hydrogen bonds in the TgCPL active site.
+    Rationale: Cpd18 (best lead, 207 nM, piperidinylethyl arm, HBD=2) beats
+    Cpd12 (diethylaminoethyl arm, HBD=1 consumed) precisely because the
+    piperidinyl-NH persists and contacts the acidic S2 residues (Glu75/Asp218).
+    """
     mol = Chem.MolFromSmiles(smi)
     if mol is None:
         return False
     mw  = Descriptors.MolWt(mol)
     hbd = Descriptors.NumHDonors(mol)
-    hba = Descriptors.NumHAcceptors(mol)
     rot = rdMolDescriptors.CalcNumRotatableBonds(mol)
-    return (hbd + hba) >= 1 and mw <= 200 and rot <= 3
+    # >= 2: one for the amine handle consumed in synthesis + one that persists
+    return hbd >= 2 and mw <= 200 and rot <= 3
 
 
 def filter_p1_block(smi):
